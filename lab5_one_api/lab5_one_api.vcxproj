@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="config_loader.h" />
+    <ClInclude Include="jpeg_io.h" />
     <ClInclude Include="lanczos_cpu.h" />
     <ClInclude Include="lanczos_gpu_pipeline.h" />
     <ClInclude Include="lanczos_gpu_shared.h" />
@@ -23,7 +24,11 @@
     <ClInclude Include="metrics.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="jpeg_io.cpp" />
     <ClCompile Include="main.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="example.jpg" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <ProjectGuid>{cb119db8-4115-4e29-ba52-28cb581ab3e5}</ProjectGuid>

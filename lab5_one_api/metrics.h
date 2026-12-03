@@ -170,7 +170,7 @@ public:
         std::cout << std::left << std::setw(20) << "T_pipeline" << " = " << std::fixed << std::setprecision(3) << std::setw(6) << _r.gpu_pipeline_ms << " мс\n";
 
         std::cout << "\n--- Вычислительная интенсивность ---\n";
-        std::cout << std::left << std::setw(23) << "CI умножения матриц" << " = " << std::fixed << std::setprecision(4) << std::setw(10) << CI << " FLOP/байт\n";
+        std::cout << std::left << std::setw(23) << "CI" << " = " << std::fixed << std::setprecision(4) << std::setw(10) << CI << " FLOP/байт\n";
         std::cout << std::left << std::setw(23) << "Потолок памяти CPU" << " = " << std::fixed << std::setprecision(4) << std::setw(10) << cpu_mem_ceil << " GFLOP/байт\n";
         std::cout << std::left << std::setw(23) << "Потолок вычислений CPU" << " = " << std::fixed << std::setprecision(4) << std::setw(10) << cpu_calc_ceil << " GFLOP/байт\n";
         std::cout << std::left << std::setw(23) << "Потолок памяти GPU" << " = " << std::fixed << std::setprecision(4) << std::setw(10) << gpu_mem_ceil << " GFLOP/байт\n";

@@ -14,11 +14,10 @@
 #include "lanczos_gpu_pipeline.h"
 #include "config_loader.h"
 #include "metrics.h"
+#include "jpeg_io.h"
 
-// Количество разных seed
-const size_t SEED_CNT = 3;
-// Количество прогонов на одном и том же seed
-const size_t RUN_CNT = 3;
+// Количество прогонов
+const size_t RUN_CNT = 5;
 
 // Функция выбора подходящего графического устройства
 sycl::device pick_device()
@@ -84,11 +83,22 @@ int main()
 {
     setlocale(LC_ALL, "RU");
 
+    // ---------- Загрузка реального изображения ----------
+    const std::string in_path = "example.jpg";
+    const std::string out_path = "example_x2.jpg";
+
+    std::vector<float> src;
+    int inW = 0, inH = 0;
+    if (!load_jpeg_rgba_float(in_path, src, inW, inH)) {
+        std::fprintf(stderr, "[ERR] Не удалось загрузить %s\n", in_path.c_str());
+        return 1;
+    }
+
     // ---------- Параметры задачи ----------
     LanczosParams P;
-    P.inH = 512;  P.inW = 512;      // Размеры входного изображения
-    P.channels = 4;                 // Число каналов (RGBA)
-    P.outH = 1024; P.outW = 1024;   // Размеры выходного изображения
+    P.inH = (size_t)inH;  P.inW = (size_t)inW;  // Размеры входного изображения
+    P.channels = 4;                             // Число каналов (RGBA)
+    P.outH = inH * 2; P.outW = P.inW * 2;       // Размеры выходного изображения
 
     const size_t src_elems = P.inH * P.inW * P.channels;
     const size_t dst_elems = P.outH * P.outW * P.channels;
@@ -111,7 +121,7 @@ int main()
     res.p = P;
 
     // Результаты итераций
-    const size_t s = SEED_CNT * RUN_CNT;
+    const size_t s = RUN_CNT;
     std::vector<float> cpu_ms(s), memcpy_ms(s),
         gpu_simple_ms(s), gpu_shared_ms(s),
         gpu_pipeline_ms(s);
@@ -119,57 +129,46 @@ int main()
     // Буфер для замера копирования
     float* d_buf = sycl::malloc_device<float>(src_elems, q);
 
-    for (size_t i = 0; i < SEED_CNT; ++i)
+    // Буферы результатов итераций
+    std::vector<float> tmp_cpu, tmp_simple, tmp_shared, tmp_pipeline;
+
+    for (size_t j = 0; j < RUN_CNT; ++j)
     {
-        // Генерация «изображения» по seed
-        unsigned seed = (unsigned)std::chrono::high_resolution_clock::now()
-            .time_since_epoch().count() + (unsigned)i;
-        std::mt19937_64 rng(seed);
-        std::uniform_real_distribution<float> dist(0.0f, 255.0f);
-        std::vector<float> src(src_elems);
-        for (auto& v : src) v = dist(rng);
+        // ---------- CPU ----------
+        tmp_cpu = lanczos_cpu(src, P, cpu_ms[j]);
 
-        for (size_t j = 0; j < RUN_CNT; ++j)
-        {
-            const size_t idx = i * RUN_CNT + j;
+        // ---------- Замер memcpy ----------
+        const size_t src_bytes = src_elems * sizeof(float);
+        auto t0 = std::chrono::steady_clock::now();
+        q.memcpy(d_buf, src.data(), src_bytes).wait();
+        auto t1 = std::chrono::steady_clock::now();
+        memcpy_ms[j] = std::chrono::duration<float, std::milli>(t1 - t0).count();
 
-            // ---------- CPU ----------
-            lanczos_cpu(src, P, cpu_ms[idx]);                 // прогрев
-            auto tmp_cpu = lanczos_cpu(src, P, cpu_ms[idx]);
+        // ---------- GPU ----------
+        tmp_simple = lanczos_gpu_simple(q, src, P, gpu_simple_ms[j]);
+        tmp_shared = lanczos_gpu_shared(q, src, P, gpu_shared_ms[j]);
+        tmp_pipeline = lanczos_gpu_pipeline(q, src, P, gpu_pipeline_ms[j], 8);
 
-            // ---------- Замер memcpy ----------
-            const size_t src_bytes = src_elems * sizeof(float);
-            q.memcpy(d_buf, src.data(), src_bytes).wait();    // прогрев
-            auto t0 = std::chrono::steady_clock::now();
-            q.memcpy(d_buf, src.data(), src_bytes).wait();
-            auto t1 = std::chrono::steady_clock::now();
-            memcpy_ms[idx] = std::chrono::duration<float, std::milli>(t1 - t0).count();
+        // ---------- Проверка корректности ----------
+        double mae_simple = 0, mae_shared = 0, mae_pipeline = 0;
+        bool ok_s = approx_equal_img(tmp_cpu, tmp_simple, specs.tol, &mae_simple);
+        bool ok_h = approx_equal_img(tmp_cpu, tmp_shared, specs.tol, &mae_shared);
+        bool ok_p = approx_equal_img(tmp_cpu, tmp_pipeline, specs.tol, &mae_pipeline);
+        bool ok = ok_s && ok_h && ok_p;
 
-            // ---------- GPU simple ----------
-            lanczos_gpu_simple(q, src, P, gpu_simple_ms[idx]);
-            auto tmp_simple = lanczos_gpu_simple(q, src, P, gpu_simple_ms[idx]);
-
-            // ---------- GPU shared ----------
-            lanczos_gpu_shared(q, src, P, gpu_shared_ms[idx]);
-            auto tmp_shared = lanczos_gpu_shared(q, src, P, gpu_shared_ms[idx]);
-
-            // ---------- GPU pipeline ----------
-            lanczos_gpu_pipeline(q, src, P, gpu_pipeline_ms[idx], 8);
-            auto tmp_pipeline = lanczos_gpu_pipeline(q, src, P, gpu_pipeline_ms[idx], 8);
-
-            // ---------- Проверка корректности ----------
-            double mae_simple = 0, mae_shared = 0, mae_pipeline = 0;
-            bool ok_s = approx_equal_img(tmp_cpu, tmp_simple, specs.tol, &mae_simple);
-            bool ok_h = approx_equal_img(tmp_cpu, tmp_shared, specs.tol, &mae_shared);
-            bool ok_p = approx_equal_img(tmp_cpu, tmp_pipeline, specs.tol, &mae_pipeline);
-            bool ok = ok_s && ok_h && ok_p;
-
-            if (!ok) {
-                std::printf("[ERR] seed %3zu итерация %3zu: MAE simple=%.3e shared=%.3e pipeline=%.3e\n",
-                    i + 1, j + 1, mae_simple, mae_shared, mae_pipeline);
-            }
+        if (!ok) {
+            std::printf("[ERR] итерация %3zu: MAE simple=%.3e shared=%.3e pipeline=%.3e\n",
+                j + 1, mae_simple, mae_shared, mae_pipeline);
         }
     }
+
+    // ---------- Сохранение результата ----------
+    if (!save_jpeg_from_rgba_float(out_path, tmp_cpu, (int)P.outW, (int)P.outH, 92))
+    {
+        std::fprintf(stderr, "[ERR] Не удалось сохранить %s\n", out_path.c_str());
+        return 1;
+    }
+    std::printf("[INFO] Результат сохранён: %s (%zux%zu)\n", out_path.c_str(), P.outW, P.outH);
 
     sycl::free(d_buf, q);
 
