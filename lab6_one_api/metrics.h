@@ -50,8 +50,8 @@ class MetricCalc
 private:
     Results _r;
     DeviceSpecs _c;
-    RaycastParams _sp;
-    Sphere _s;
+    RaycastParams _r_par;
+    Sphere _s_par;
     sycl::device _cpu;
     sycl::device _gpu;
 
@@ -59,7 +59,7 @@ public:
 
     // Конструктор и деструктор
     MetricCalc(Results r, DeviceSpecs c, RaycastParams sp, Sphere s, const sycl::device& cpu, const sycl::device& gpu)
-        : _r(std::move(r)), _c(std::move(c)), _sp(std::move(sp)), _s(std::move(s)), _cpu(cpu), _gpu(gpu) {}
+        : _r(std::move(r)), _c(std::move(c)), _r_par(std::move(sp)), _s_par(std::move(s)), _cpu(cpu), _gpu(gpu) {}
 
     ~MetricCalc() = default;
 
@@ -69,12 +69,12 @@ public:
         // ------ Метрики по "Оценке реалистичности" ------
 
         // Размер данных в байтах
-        int64_t data_size = _sp.width * _sp.height * 3 * sizeof(unsigned char);
+        int64_t data_size = _r_par.width * _r_par.height * 3 * sizeof(unsigned char);
         // Минимальное теоретическое время чтения из ОЗУ, мс
         double T_ram = (double)data_size / std::pow(2, 30) / (double)_c.ram_bandwidth * 1000.0;
         // Минимальное теоретическое время вычислений на CPU, мс
         double T_calc = (26.0 * _c.cpu_cycles_per_add + 32.0 * _c.cpu_cycles_per_mul)
-                        * _sp.width * _sp.height * 3
+                        * _r_par.width * _r_par.height * 3
                         / _c.cpu_vector_size / _c.cpu_freq_hz * 1000.0;
         // Общее теоретическое время работы процессора
         double T_cpu_theor = T_ram + T_calc;
@@ -86,7 +86,7 @@ public:
         // Минимальное теоретическое время копирования в видеопамять
         double T_vram = (_c.is_uma) ? T_ram : data_size / ((double)_c.vram_bus_bytes * _c.vram_freq_hz);
         // Количество итераций на GPU
-        int64_t gpu_num_iter = (int64_t)_sp.width * _sp.height * 3 / ((int64_t)cu * sg);
+        int64_t gpu_num_iter = (int64_t)_r_par.width * _r_par.height * 3 / ((int64_t)cu * sg);
         // Минимальное теоретическое время работы GPU, нс
         double T_gpu_theor = (double)gpu_num_iter * 1000.0 * 1000.0 * 1000.0 / _c.gpu_core_freq_hz;
 
@@ -94,9 +94,9 @@ public:
         // ------ Метрики по "Вычислительной интенсивности" ------
 
         // Количество операций (FLOP)
-        int64_t flops = 120 * _sp.width * _sp.height * 3;
+        int64_t flops = 2LL * 116 * _r_par.width * _r_par.height;
         // Количество обращений к памяти (байт)
-        int64_t mops = (int64_t)sizeof(float) * 1;
+        int64_t mops = 3 * _r_par.width * _r_par.height;;
         // Вычислительная интенсивность, flops/байт
         double CI = (double)flops / mops;
 
