@@ -14,31 +14,31 @@ inline size_t pipeline_block_size(size_t N, size_t chunk_size) {
   return (CS + TILE_SIZE - 1) / TILE_SIZE * TILE_SIZE;
 }
 
-inline void matmul_gpu_pipeline(sycl::queue &q, const float *h_B, float *h_C,
+inline void matmul_gpu_pipeline(sycl::queue &q, const float *h_A, const float *h_B, float *h_C,
                                 size_t N, size_t chunk_size, float &ms) {
   auto t0 = std::chrono::steady_clock::now();
 
-  // CS Ч side of a block and stride of all packed buffers (multiple of
+  // CS Ч сторона блока и шаг дл€ всех упакованных буферов (кратно
   // TILE_SIZE)
   const size_t CS = pipeline_block_size(N, chunk_size);
 
-  // Number of blocks per dimension (ceil)
+  //  оличество блоков по каждому измерению (округление вверх)
   const size_t nb = (N + CS - 1) / CS;
   const size_t block_elems = CS * CS;
 
-  // Host buffers: packed A block, packed B block, C block staging (all CS*CS
-  // floats)
+  // ’остовые буферы: упакованный блок A, упакованный блок B, промежуточный блок C (все CS*CS
+  // float)
   std::vector<float> h_Ablk(block_elems), h_Bblk(block_elems),
       h_Cblk(block_elems);
 
-  // Device buffers: allocated once (all CS*CS floats)
+  // Ѕуферы устройства: выдел€ютс€ один раз (все CS*CS float)
   float *d_A = sycl::malloc_device<float>(block_elems, q);
   float *d_B = sycl::malloc_device<float>(block_elems, q);
   float *d_C = sycl::malloc_device<float>(block_elems, q);
 
   const size_t block_bytes = block_elems * sizeof(float);
   const size_t num_tiles = CS / TILE_SIZE;
-  sycl::event copyA, copyB, prevKernel; // default event = already completed
+  sycl::event copyA, copyB, prevKernel; // событие по умолчанию = уже завершено
 
   for (size_t bi = 0; bi < nb; ++bi) {             // block row of C
     for (size_t bj = 0; bj < nb; ++bj) {           // block column of C
@@ -48,30 +48,30 @@ inline void matmul_gpu_pipeline(sycl::queue &q, const float *h_B, float *h_C,
       for (size_t bk = 0; bk < nb; ++bk) {            // K dimension
         const size_t bkk = std::min(CS, N - bk * CS); // real K depth
 
-        // ---- Stage 2: pack with zero padding (row stride = CS) ----
-        // host buffers may still be read by the previous H2D copies
+        // ---- Ётап 2: упаковка с дополнением нул€ми (шаг строки = CS) ----
+        // хостовые буферы всЄ ещЄ могут читатьс€ предыдущими копи€ми H2D
         copyA.wait();
         copyB.wait();
 
         std::fill(h_Ablk.begin(), h_Ablk.end(), 0.0f);
         std::fill(h_Bblk.begin(), h_Bblk.end(), 0.0f);
 
-        // A(bi,bk): bm rows x bkk columns
+        // A(bi,bk): bm строк x bkk столбцов
         for (size_t r = 0; r < bm; ++r) {
           const float *src = h_A + (bi * CS + r) * N + bk * CS;
           std::copy(src, src + bkk, h_Ablk.begin() + r * CS);
         }
-        // B(bk,bj): bkk rows x bn columns
+        // B(bk,bj): bkk строк x bn столбцов
         for (size_t r = 0; r < bkk; ++r) {
           const float *src = h_B + (bk * CS + r) * N + bj * CS;
           std::copy(src, src + bn, h_Bblk.begin() + r * CS);
         }
 
-        // ---- H2D: must wait for the previous kernel (it reads d_A/d_B) ----
+        // ---- H2D: должен ждать предыдущее €дро (оно читает d_A/d_B) ----
         copyA = q.memcpy(d_A, h_Ablk.data(), block_bytes, prevKernel);
         copyB = q.memcpy(d_B, h_Bblk.data(), block_bytes, prevKernel);
 
-        // ---- Tiled kernel; first K-step overwrites d_C, others accumulate
+        // ---- “айловое €дро; первый шаг по K перезаписывает d_C, остальные накапливают
         // ----
         const bool accumulate = (bk > 0);
         prevKernel = q.submit([&](sycl::handler &h) {
@@ -102,7 +102,7 @@ inline void matmul_gpu_pipeline(sycl::queue &q, const float *h_B, float *h_C,
               });
         });
       }
-      // ---- D2H of the finished C block, then unpack the valid bm x bn part
+      // ---- D2H готового блока C, затем распаковка допустимой части bm x bn
       // ----
       q.memcpy(h_Cblk.data(), d_C, block_bytes, prevKernel).wait();
       for (size_t r = 0; r < bm; ++r) {

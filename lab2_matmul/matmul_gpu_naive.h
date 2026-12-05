@@ -2,7 +2,7 @@
 #include <sycl/sycl.hpp>
 #include <chrono>
 
-// Каждый work-item считает один элемент C[i][j]
+// Каждый рабочий элемент считает один элемент C[i][j]
 void matmul_gpu_naive(sycl::queue& q,
                       const float* h_A, const float* h_B, float* h_C,
                       size_t N, float& ms)
