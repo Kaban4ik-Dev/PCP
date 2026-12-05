@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -8,13 +9,13 @@
 #include "metrics_matmul.h"
 
 // ============================================================================
-// ÐŸÐ¾Ð´Ð´ÐµÑ€Ð¶Ð¸Ð²Ð°ÐµÑ‚ÑÑ:
-// - ÑÑ‚Ñ€Ð¾ÐºÐ¸ key = value
-// - ÐºÐ¾Ð¼Ð¼ÐµÐ½Ñ‚Ð°Ñ€Ð¸Ð¸ # Ð¸ ;
-// - Ð¿ÑƒÑÑ‚Ñ‹Ðµ ÑÑ‚Ñ€Ð¾ÐºÐ¸
-// - Ñ€ÐµÐ³Ð¸ÑÑ‚Ñ€Ð¾Ð½ÐµÐ·Ð°Ð²Ð¸ÑÐ¸Ð¼Ñ‹Ðµ Ð¸Ð¼ÐµÐ½Ð° ÐºÐ»ÑŽÑ‡ÐµÐ¹ (Ð¿Ñ€Ð¸Ð²Ð¾Ð´ÑÑ‚ÑÑ Ðº Ð½Ð¸Ð¶Ð½ÐµÐ¼Ñƒ Ñ€ÐµÐ³Ð¸ÑÑ‚Ñ€Ñƒ)
+// Ïîääåðæèâàåòñÿ:
+// - ñòðîêè key = value
+// - êîììåíòàðèè # è ;
+// - ïóñòûå ñòðîêè
+// - ðåãèñòðîíåçàâèñèìûå èìåíà êëþ÷åé (ïðèâîäÿòñÿ ê íèæíåìó ðåãèñòðó)
 //
-// ÐŸÑ€Ð¸Ð¼ÐµÑ€ config.ini:
+// Ïðèìåð config.ini:
 //   cpu_freq_hz      = 1.3e9
 //   ddr_bandwidth    = 42.6
 //   gpu_core_freq_hz = 3.0e9
@@ -23,7 +24,7 @@
 
 namespace cfg
 {
-    // Ð¤ÑƒÐ½ÐºÑ†Ð¸Ñ ÑƒÐ´Ð°Ð»ÐµÐ½Ð¸Ñ Ð»Ð¸ÑˆÐ½Ð¸Ñ… ÑÐ¸Ð¼Ð²Ð¾Ð»Ð¾Ð²
+    // Ôóíêöèÿ óäàëåíèÿ ëèøíèõ ñèìâîëîâ
     inline std::string trim(const std::string& s) 
     {
         size_t a = s.find_first_not_of(" \t\r\n");
@@ -32,20 +33,20 @@ namespace cfg
         return s.substr(a, b - a + 1);
     }
 
-    // Ð¤ÑƒÐ½ÐºÑ†Ð¸Ñ Ð¿Ñ€Ð¸Ð²ÐµÐ´ÐµÐ½Ð¸Ñ Ðº Ð½Ð¸Ð¶Ð½ÐµÐ¼Ñƒ Ñ€ÐµÐ³Ð¸ÑÑ‚Ñ€Ñƒ
+    // Ôóíêöèÿ ïðèâåäåíèÿ ê íèæíåìó ðåãèñòðó
     inline std::string lower(std::string s) 
     {
         std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
         return s;
     }
 
-    // Ð¤ÑƒÐ½ÐºÑ†Ð¸Ñ Ð·Ð°Ð³Ñ€ÑƒÐ·ÐºÐ¸ Ñ„Ð°Ð¹Ð»Ð° ÐºÐ¾Ð½Ñ„Ð¸Ð³ÑƒÑ€Ð°Ñ†Ð¸Ð¸
+    // Ôóíêöèÿ çàãðóçêè ôàéëà êîíôèãóðàöèè
     inline bool load_config(const std::string& path, DeviceSpecs& specs) 
     {
         std::ifstream f(path);
         if (!f.is_open()) 
         {
-            std::printf("[WARN] config '%s' Ð½Ðµ Ð½Ð°Ð¹Ð´ÐµÐ½ â€” Ð¸ÑÐ¿Ð¾Ð»ÑŒÐ·ÑƒÑŽÑ‚ÑÑ Ð·Ð½Ð°Ñ‡ÐµÐ½Ð¸Ñ Ð¿Ð¾ ÑƒÐ¼Ð¾Ð»Ñ‡Ð°Ð½Ð¸ÑŽ\n", path.c_str());
+            std::printf("[WARN] config '%s' íå íàéäåí — èñïîëüçóþòñÿ çíà÷åíèÿ ïî óìîë÷àíèþ\n", path.c_str());
             return false;
         }
 
@@ -53,7 +54,7 @@ namespace cfg
         std::string line;
         while (std::getline(f, line)) 
         {
-            // Ð£Ð´Ð°Ð»ÐµÐ½Ð¸Ðµ ÐºÐ¾Ð¼Ð¼ÐµÐ½Ñ‚Ð°Ñ€Ð¸ÐµÐ² Ð¸ Ð¿ÑƒÑÑ‚Ñ‹Ñ… ÑÑ‚Ñ€Ð¾Ðº
+            // Óäàëåíèå êîììåíòàðèåâ è ïóñòûõ ñòðîê
             size_t hash = line.find_first_of("#;");
             if (hash != std::string::npos) line = line.substr(0, hash);
 
@@ -68,21 +69,21 @@ namespace cfg
             kv[key] = val;
         }
 
-        // Ð›ÑÐ¼Ð±Ð´Ð° Ð¸Ð·Ð²Ð»ÐµÑ‡ÐµÐ½Ð¸Ñ float
+        // Ëÿìáäà èçâëå÷åíèÿ float
         auto get_f = [&](const char* key, float def) -> float {
             auto it = kv.find(key);
             if (it == kv.end()) return def;
             try { return std::stof(it->second); }
             catch (...) { return def; }
             };
-        // Ð›ÑÐ¼Ð±Ð´Ð° Ð¸Ð·Ð²Ð»ÐµÑ‡ÐµÐ½Ð¸Ñ int
+        // Ëÿìáäà èçâëå÷åíèÿ int
         auto get_i = [&](const char* key, int def) -> int {
             auto it = kv.find(key);
             if (it == kv.end()) return def;
             try { return std::stoi(it->second); }
             catch (...) { return def; }
             };
-        // Ð›ÑÐ¼Ð±Ð´Ð° Ð¸Ð·Ð²Ð»ÐµÑ‡ÐµÐ½Ð¸Ñ bool
+        // Ëÿìáäà èçâëå÷åíèÿ bool
         auto get_b = [&](const char* key, bool def) -> bool {
             auto it = kv.find(key);
             if (it == kv.end()) return def;
@@ -100,8 +101,10 @@ namespace cfg
         specs.vram_bus_bytes = get_i("vram_bus_bytes", specs.vram_bus_bytes);
         specs.is_uma = get_b("is_uma", specs.is_uma);
         specs.pcie_expected_gbps = get_f("pcie_expected_gbps", specs.pcie_expected_gbps);
+        specs.chunk_size = (size_t)get_i("chunk_size", specs.chunk_size);
+        specs.matrix_n = (size_t)get_i("matrix_n", (int)specs.matrix_n);
 
-        std::printf("[INFO] Ð—Ð°Ð³Ñ€ÑƒÐ¶ÐµÐ½ config '%s'\n", path.c_str());
+        std::printf("[INFO] Çàãðóæåí config '%s'\n", path.c_str());
         return true;
     }
 

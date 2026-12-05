@@ -13,27 +13,28 @@
 #include "matmul_cpu.h"
 #include "matmul_gpu_naive.h"
 #include "matmul_gpu_tiled.h"
+#include "matmul_gpu_pipeline.h"
 #include "config_loader.h"
 #include "metrics_matmul.h"
 
-const size_t SEED_CNT = 3;   // РјРµРЅСЊС€Рµ, С‡РµРј РІ Р»Р°Р±Рµ 1: matmul РґРѕСЂРѕР¶Рµ
+const size_t SEED_CNT = 3;   // Меньше, чем в лабе 1: matmul дороже
 const size_t RUN_CNT  = 3;
 
-// Р’С‹Р±РѕСЂ СѓСЃС‚СЂРѕР№СЃС‚РІР° (С‚РѕС‚ Р¶Рµ, С‡С‚Рѕ РІ Р»Р°Р±Рµ 1)
+// Выбор устройства (тот же, что в лабе 1)
 sycl::device pick_device()
 {
     try {
         auto gpu = sycl::device{ sycl::gpu_selector_v };
-        std::cout << "[INFO] РСЃРїРѕР»СЊР·СѓРµС‚СЃСЏ GPU: " << gpu.get_info<sycl::info::device::name>() << "\n";
+        std::cout << "[INFO] Используется GPU: " << gpu.get_info<sycl::info::device::name>() << "\n";
         return gpu;
     } catch (const sycl::exception& e) {
         try {
-            std::cerr << "[WARN] GPU РЅРµ РЅР°Р№РґРµРЅ (" << e.what() << "), РїРѕРёСЃРє CPU.\n";
+            std::cerr << "[WARN] GPU не найден (" << e.what() << "), поиск CPU.\n";
             auto cpu = sycl::device{ sycl::cpu_selector_v };
-            std::cout << "[INFO] РСЃРїРѕР»СЊР·СѓРµС‚СЃСЏ CPU: " << cpu.get_info<sycl::info::device::name>() << "\n";
+            std::cout << "[INFO] Используется CPU: " << cpu.get_info<sycl::info::device::name>() << "\n";
             return cpu;
         } catch (const sycl::exception& e) {
-            std::cerr << "[ERR] GPU Рё CPU РЅРµ РЅР°Р№РґРµРЅС‹ (" << e.what() << "), Р·Р°РІРµСЂС€РµРЅРёРµ.\n";
+            std::cerr << "[ERR] GPU и CPU не найдены (" << e.what() << "), завершение.\n";
             std::exit(1);
         }
     }
@@ -63,38 +64,38 @@ bool matrices_close(const float* a, const float* b, size_t count, double tol = 1
 }
 
 // ============================================
-// ===      РћСЃРЅРѕРІРЅР°СЏ С„СѓРЅРєС†РёСЏ РїСЂРѕРіСЂР°РјРјС‹      ===
+// ===      Основная функция программы      ===
 // ============================================
 int main()
 {
     setlocale(LC_ALL, "RU");
-    const size_t N = 512;                         // СЂР°Р·РјРµСЂ РєРІР°РґСЂР°С‚РЅРѕР№ РјР°С‚СЂРёС†С‹
-    const size_t elem_size = sizeof(float);
-    const size_t mat_bytes = N * N * elem_size;
-
-    // РџР°СЂР°РјРµС‚СЂС‹ СѓСЃС‚СЂРѕР№СЃС‚РІ
+    // Параметры устройств
     DeviceSpecs specs;
     cfg::load_config("config.ini", specs);
 
-    std::printf("Р Р°Р·РјРµСЂ РјР°С‚СЂРёС†С‹: N = %zu, РѕР±СЉС‘Рј РѕРґРЅРѕР№ = %.2f РњР‘\n",
+    const size_t N = specs.matrix_n;              // размер квадратной матрицы (из config.ini)
+    const size_t elem_size = sizeof(float);
+    const size_t mat_bytes = N * N * elem_size;
+
+    std::printf("Размер матрицы: N = %zu, объём одной = %.2f МБ\n",
                 N, mat_bytes / (1024.0 * 1024.0));
 
-    // РҐРѕСЃС‚РѕРІС‹Рµ РјР°С‚СЂРёС†С‹ (A, B Рё С‚СЂРё C вЂ” CPU/naive/tiled)
+    // Хостовые матрицы (A, B и три C — CPU/naive/tiled)
     std::vector<float> h_A(N * N), h_B(N * N);
-    std::vector<float> h_C_cpu(N * N), h_C_naive(N * N), h_C_tiled(N * N);
+    std::vector<float> h_C_cpu(N * N), h_C_naive(N * N), h_C_tiled(N * N), h_C_pipe(N * N);
 
-    // ---------- РћС‡РµСЂРµРґСЊ SYCL ----------
+    // ---------- Очередь SYCL ----------
     sycl::queue q{ pick_device(), sycl::property::queue::enable_profiling() };
 
-    // Р РµР·СѓР»СЊС‚Р°С‚С‹
+    // Результаты
     Results res;
     res.N = N;
     res.elem_size = elem_size;
 
     const size_t s = SEED_CNT * RUN_CNT;
-    std::vector<float> cpu_ms(s), memcpy_ms(s), gpu_naive_ms(s), gpu_tiled_ms(s);
+    std::vector<float> cpu_ms(s), memcpy_ms(s), gpu_naive_ms(s), gpu_tiled_ms(s), gpu_pipe_ms(s);
 
-    // Р‘СѓС„РµСЂ РґР»СЏ Р·Р°РјРµСЂР° memcpy
+    // Буфер для замера memcpy
     float* d_buf = sycl::malloc_device<float>(N * N, q);
 
     for (size_t i = 0; i < SEED_CNT; i++) {
@@ -108,29 +109,34 @@ int main()
             const size_t idx = i * RUN_CNT + j;
 
             // ---------- CPU ----------
-            matmul_cpu(h_A.data(), h_B.data(), h_C_cpu.data(), N);       // РїСЂРѕРіСЂРµРІ
+            matmul_cpu(h_A.data(), h_B.data(), h_C_cpu.data(), N);       // прогрев
             auto t0 = std::chrono::steady_clock::now();
             matmul_cpu(h_A.data(), h_B.data(), h_C_cpu.data(), N);
             auto t1 = std::chrono::steady_clock::now();
             cpu_ms[idx] = std::chrono::duration<float, std::milli>(t1 - t0).count();
 
-            // ---------- Р—Р°РјРµСЂ memcpy ----------
+            // ---------- Замер memcpy ----------
             q.memcpy(d_buf, h_A.data(), mat_bytes).wait();
             auto m0 = std::chrono::steady_clock::now();
             q.memcpy(d_buf, h_A.data(), mat_bytes).wait();
             auto m1 = std::chrono::steady_clock::now();
             memcpy_ms[idx] = std::chrono::duration<float, std::milli>(m1 - m0).count();
 
-            // ---------- GPU naive ----------
+            // ---------- GPU наивный ----------
             matmul_gpu_naive(q, h_A.data(), h_B.data(), h_C_naive.data(), N, gpu_naive_ms[idx]);
 
-            // ---------- GPU tiled ----------
+            // ---------- GPU тайловый ----------
             matmul_gpu_tiled(q, h_A.data(), h_B.data(), h_C_tiled.data(), N, gpu_tiled_ms[idx]);
 
-            // ---------- РџСЂРѕРІРµСЂРєР° ----------
+            // ---------- GPU конвейер ----------
+            matmul_gpu_pipeline(q, h_A.data(), h_B.data(), h_C_pipe.data(), N,
+                                specs.chunk_size, gpu_pipe_ms[idx]);
+
+            // ---------- Проверка ----------
             if (!matrices_close(h_C_cpu.data(), h_C_naive.data(), N * N) ||
-                !matrices_close(h_C_cpu.data(), h_C_tiled.data(), N * N)) {
-                std::printf("[ERR] seed %zu, run %zu: СЂРµР·СѓР»СЊС‚Р°С‚С‹ СЂР°СЃС…РѕРґСЏС‚СЃСЏ\n", i + 1, j + 1);
+                !matrices_close(h_C_cpu.data(), h_C_tiled.data(), N * N) ||
+                !matrices_close(h_C_cpu.data(), h_C_pipe.data(), N * N)) {
+                std::printf("[ERR] seed %zu, run %zu: результаты расходятся\n", i + 1, j + 1);
             }
         }
     }
@@ -141,14 +147,17 @@ int main()
     res.memcpy_ms = median(memcpy_ms);
     res.gpu_naive_ms = median(gpu_naive_ms);
     res.gpu_tiled_ms = median(gpu_tiled_ms);
+    res.gpu_pipeline_ms = median(gpu_pipe_ms);
+    res.pipe_cs = pipeline_block_size(N, specs.chunk_size);
 
     std::printf("\n===================================================\n");
-    std::printf("CPU        = %.2f РјСЃ\n", res.cpu_ms);
-    std::printf("GPU naive  = %.3f РјСЃ\n", res.gpu_naive_ms);
-    std::printf("GPU tiled  = %.3f РјСЃ\n", res.gpu_tiled_ms);
-    std::printf("memcpy A   = %.2f РјСЃ\n", res.memcpy_ms);
-    std::printf("РЈСЃРєРѕСЂРµРЅРёРµ tiled vs naive: %.2fx\n", res.gpu_naive_ms / res.gpu_tiled_ms);
-    std::printf("РЈСЃРєРѕСЂРµРЅРёРµ tiled vs CPU:   %.2fx\n", res.cpu_ms / res.gpu_tiled_ms);
+    std::printf("CPU        = %.2f мс\n", res.cpu_ms);
+    std::printf("GPU naive  = %.3f мс\n", res.gpu_naive_ms);
+    std::printf("GPU tiled  = %.3f мс\n", res.gpu_tiled_ms);
+    std::printf("memcpy A   = %.2f мс\n", res.memcpy_ms);
+    std::printf("GPU pipeline= %.3f мс (включая pack + H2D + D2H)\n", res.gpu_pipeline_ms);
+    std::printf("Ускорение tiled vs naive: %.2fx\n", res.gpu_naive_ms / res.gpu_tiled_ms);
+    std::printf("Ускорение tiled vs CPU:   %.2fx\n", res.cpu_ms / res.gpu_tiled_ms);
 
     print_matmul_metrics(res, specs, q.get_device());
 

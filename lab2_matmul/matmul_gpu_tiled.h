@@ -3,7 +3,7 @@
 #include <chrono>
 
 #ifndef TILE_SIZE
-#define TILE_SIZE 16      // 16×16 = 256 work-item в группе
+#define TILE_SIZE 16      // 16×16 = 256 рабочих элементов в группе
 #endif
 
 void matmul_gpu_tiled(sycl::queue& q,

@@ -1,7 +1,7 @@
 #pragma once
 #include <cstddef>
 
-// C = A * B, все матрицы N×N, row-major
+// C = A * B, все матрицы N×N, построчное хранение
 void matmul_cpu(const float* A, const float* B, float* C, size_t N)
 {
     for (size_t i = 0; i < N; i++)
