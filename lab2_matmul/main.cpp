@@ -13,6 +13,7 @@
 #include "matmul_cpu.h"
 #include "matmul_gpu_naive.h"
 #include "matmul_gpu_tiled.h"
+#include "matmul_gpu_pipeline.h"
 #include "config_loader.h"
 #include "metrics_matmul.h"
 
@@ -24,13 +25,13 @@ sycl::device pick_device()
 {
     try {
         auto gpu = sycl::device{ sycl::gpu_selector_v };
-        std::cout << "[INFO] Используется GPU: " << gpu.get_info<sycl::info::device::name>() << "\n";
+        std::cout << "[INFO] �?спользуется GPU: " << gpu.get_info<sycl::info::device::name>() << "\n";
         return gpu;
     } catch (const sycl::exception& e) {
         try {
             std::cerr << "[WARN] GPU не найден (" << e.what() << "), поиск CPU.\n";
             auto cpu = sycl::device{ sycl::cpu_selector_v };
-            std::cout << "[INFO] Используется CPU: " << cpu.get_info<sycl::info::device::name>() << "\n";
+            std::cout << "[INFO] �?спользуется CPU: " << cpu.get_info<sycl::info::device::name>() << "\n";
             return cpu;
         } catch (const sycl::exception& e) {
             std::cerr << "[ERR] GPU и CPU не найдены (" << e.what() << "), завершение.\n";
@@ -68,20 +69,20 @@ bool matrices_close(const float* a, const float* b, size_t count, double tol = 1
 int main()
 {
     setlocale(LC_ALL, "RU");
-    const size_t N = 512;                         // размер квадратной матрицы
-    const size_t elem_size = sizeof(float);
-    const size_t mat_bytes = N * N * elem_size;
-
-    // Параметры устройств
+    // ��������� ���������
     DeviceSpecs specs;
     cfg::load_config("config.ini", specs);
+
+    const size_t N = specs.matrix_n;              // ������ ���������� ������� (�� config.ini)
+    const size_t elem_size = sizeof(float);
+    const size_t mat_bytes = N * N * elem_size;
 
     std::printf("Размер матрицы: N = %zu, объём одной = %.2f МБ\n",
                 N, mat_bytes / (1024.0 * 1024.0));
 
     // Хостовые матрицы (A, B и три C — CPU/naive/tiled)
     std::vector<float> h_A(N * N), h_B(N * N);
-    std::vector<float> h_C_cpu(N * N), h_C_naive(N * N), h_C_tiled(N * N);
+    std::vector<float> h_C_cpu(N * N), h_C_naive(N * N), h_C_tiled(N * N), h_C_pipe(N * N);
 
     // ---------- Очередь SYCL ----------
     sycl::queue q{ pick_device(), sycl::property::queue::enable_profiling() };
@@ -92,7 +93,7 @@ int main()
     res.elem_size = elem_size;
 
     const size_t s = SEED_CNT * RUN_CNT;
-    std::vector<float> cpu_ms(s), memcpy_ms(s), gpu_naive_ms(s), gpu_tiled_ms(s);
+    std::vector<float> cpu_ms(s), memcpy_ms(s), gpu_naive_ms(s), gpu_tiled_ms(s), gpu_pipe_ms(s);
 
     // Буфер для замера memcpy
     float* d_buf = sycl::malloc_device<float>(N * N, q);
@@ -127,9 +128,14 @@ int main()
             // ---------- GPU tiled ----------
             matmul_gpu_tiled(q, h_A.data(), h_B.data(), h_C_tiled.data(), N, gpu_tiled_ms[idx]);
 
+            // ---------- GPU pipeline ----------
+            matmul_gpu_pipeline(q, h_A.data(), h_B.data(), h_C_pipe.data(), N,
+                                specs.chunk_size, gpu_pipe_ms[idx]);
+
             // ---------- Проверка ----------
             if (!matrices_close(h_C_cpu.data(), h_C_naive.data(), N * N) ||
-                !matrices_close(h_C_cpu.data(), h_C_tiled.data(), N * N)) {
+                !matrices_close(h_C_cpu.data(), h_C_tiled.data(), N * N) ||
+                !matrices_close(h_C_cpu.data(), h_C_pipe.data(), N * N)) {
                 std::printf("[ERR] seed %zu, run %zu: результаты расходятся\n", i + 1, j + 1);
             }
         }
@@ -141,12 +147,15 @@ int main()
     res.memcpy_ms = median(memcpy_ms);
     res.gpu_naive_ms = median(gpu_naive_ms);
     res.gpu_tiled_ms = median(gpu_tiled_ms);
+    res.gpu_pipeline_ms = median(gpu_pipe_ms);
+    res.pipe_cs = pipeline_block_size(N, specs.chunk_size);
 
     std::printf("\n===================================================\n");
     std::printf("CPU        = %.2f мс\n", res.cpu_ms);
     std::printf("GPU naive  = %.3f мс\n", res.gpu_naive_ms);
     std::printf("GPU tiled  = %.3f мс\n", res.gpu_tiled_ms);
     std::printf("memcpy A   = %.2f мс\n", res.memcpy_ms);
+    std::printf("GPU pipeline= %.3f �� (������� pack + H2D + D2H)\n", res.gpu_pipeline_ms);
     std::printf("Ускорение tiled vs naive: %.2fx\n", res.gpu_naive_ms / res.gpu_tiled_ms);
     std::printf("Ускорение tiled vs CPU:   %.2fx\n", res.cpu_ms / res.gpu_tiled_ms);
 

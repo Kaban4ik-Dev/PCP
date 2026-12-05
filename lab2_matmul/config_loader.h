@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -100,6 +101,8 @@ namespace cfg
         specs.vram_bus_bytes = get_i("vram_bus_bytes", specs.vram_bus_bytes);
         specs.is_uma = get_b("is_uma", specs.is_uma);
         specs.pcie_expected_gbps = get_f("pcie_expected_gbps", specs.pcie_expected_gbps);
+        specs.chunk_size = (size_t)get_i("chunk_size", specs.chunk_size);
+        specs.matrix_n = (size_t)get_i("matrix_n", (int)specs.matrix_n);
 
         std::printf("[INFO] Загружен config '%s'\n", path.c_str());
         return true;
