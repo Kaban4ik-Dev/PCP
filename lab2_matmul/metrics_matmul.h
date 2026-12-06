@@ -3,11 +3,11 @@
 #include <cstdio>
 #include <algorithm>
 #include <cmath>
-#include "config_loader.h"
 
 struct DeviceSpecs {
     double cpu_freq_hz         = 1.3e9;
     double cpu_cycles_per_op   = 0.125;
+    double gpu_ops_per_cycle  = 16;
     double ddr_bandwidth       = 42.6;
     double gpu_core_freq_hz    = 1.3e9;
     double vram_freq_ghz       = 28.0;
@@ -43,12 +43,12 @@ void print_matmul_metrics(const Results& res, const DeviceSpecs& specs, const sy
     // --- Пункт 3: roofline-модель ---
     const double ops_per_cycle = 1.0 / specs.cpu_cycles_per_op;
     const double peak_flops_cpu = specs.cpu_freq_hz * ops_per_cycle;
-    const double peak_flops_gpu = specs.gpu_core_freq_hz * 16.0;
+    const double peak_flops_gpu = specs.gpu_core_freq_hz * specs.gpu_ops_per_cycle;
 
     const double bw_ddr = specs.ddr_bandwidth * 1e9;
     const double bw_vram = specs.is_uma
         ? bw_ddr
-        : specs.vram_freq_ghz * 1e9 * specs.vram_bus_bytes / 8.0;
+        : specs.vram_freq_ghz * 1e9 * specs.vram_bus_bytes;
 
     const bool has_gpu = dev.is_gpu();
     const double peak_flops = has_gpu ? peak_flops_gpu : peak_flops_cpu;

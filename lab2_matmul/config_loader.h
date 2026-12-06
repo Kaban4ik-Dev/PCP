@@ -95,13 +95,14 @@ namespace cfg
 
         specs.cpu_freq_hz = get_f("cpu_freq_hz", specs.cpu_freq_hz);
         specs.cpu_cycles_per_op = get_f("cpu_cycles_per_op", specs.cpu_cycles_per_op);
+        specs.gpu_ops_per_cycle = get_f("gpu_ops_per_cycle", specs.gpu_ops_per_cycle);
         specs.ddr_bandwidth = get_f("ddr_bandwidth", specs.ddr_bandwidth);
         specs.gpu_core_freq_hz = get_f("gpu_core_freq_hz", specs.gpu_core_freq_hz);
         specs.vram_freq_ghz = get_f("vram_freq_ghz", specs.vram_freq_ghz);
         specs.vram_bus_bytes = get_i("vram_bus_bytes", specs.vram_bus_bytes);
         specs.is_uma = get_b("is_uma", specs.is_uma);
         specs.pcie_expected_gbps = get_f("pcie_expected_gbps", specs.pcie_expected_gbps);
-        specs.chunk_size = (size_t)get_i("chunk_size", specs.chunk_size);
+        specs.chunk_size = (size_t)get_i("chunk_size", (int)specs.chunk_size);
         specs.matrix_n = (size_t)get_i("matrix_n", (int)specs.matrix_n);
 
         std::printf("[INFO] Загружен config '%s'\n", path.c_str());
