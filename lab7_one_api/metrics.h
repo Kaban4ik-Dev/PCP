@@ -75,29 +75,33 @@ public:
         // Минимальное теоретическое время чтения из ОЗУ, мс
         double T_ram = (double)data_size / std::pow(2, 30) / (double)_c.ram_bandwidth * 1000.0;
 
-        // Число пар (i, j) за всю симуляцию
-        const double pairs = (double)_nb_par.iterations * (double)_nb_par.N * (double)_nb_par.N;
+        // Количество действий каждой функции
+        const double pairs = (double)_nb_par.iterations * _nb_par.N * _nb_par.N;
+        const double integ = (double)_nb_par.iterations * _nb_par.N;
 
-        // Операции на одну пару (compute_accel с двумя length — «честно»)
-        const double adds_per_pair = 13.0;
-        const double muls_per_pair = 15.0;
+        // Операции в функции compute_accel
+        const double adds_per_pair = 6.0;
+        const double muls_per_pair = 5.0;
+        const double sqrt_per_pair = 1.0;
+        const double div_per_pair = 3.0;
 
-        // Операции integrate (на тело на итерацию)
-        const double adds_per_integrate = 6.0;
-        const double muls_per_integrate = 6.0;
+        // Операции в функции integrate
+        const double adds_per_integrate = 2.0;
+        const double muls_per_integrate = 2.0;
 
-        const double total_adds = pairs * adds_per_pair
-            + (double)_nb_par.iterations * _nb_par.N * adds_per_integrate;
-        const double total_muls = pairs * muls_per_pair
-            + (double)_nb_par.iterations * _nb_par.N * muls_per_integrate;
+        // Итоговое число операций
+        const double total_adds = pairs * adds_per_pair + integ * adds_per_integrate;
+        const double total_muls = pairs * muls_per_pair + integ * muls_per_integrate;
+        const double total_sqrt = pairs * sqrt_per_pair;
+        const double total_div = pairs * div_per_pair;
 
-        // Такты с учётом SIMD
-        const double cycles = (total_adds * _c.cpu_cycles_per_add
-            + total_muls * _c.cpu_cycles_per_mul)
-            / (double)_c.cpu_vector_size;
-        const double extra_cycles = pairs * (_c.cpu_cycles_per_sqrt + _c.cpu_cycles_per_div);
+        // Общее число операций
+        const double cycles = (total_adds * _c.cpu_cycles_per_add +
+                total_muls * _c.cpu_cycles_per_mul + total_sqrt * _c.cpu_cycles_per_sqrt +
+                total_div * _c.cpu_cycles_per_div) / (double)_c.cpu_vector_size;
+
         // Минимальное теоретическое время вычислений на CPU, мс
-        double T_calc = (cycles + extra_cycles) / (double)_c.cpu_freq_hz * 1000.0;
+        double T_calc = cycles / (double)_c.cpu_freq_hz * 1000.0;
         // Общее теоретическое время работы процессора
         double T_cpu_theor = T_ram + T_calc;
 
@@ -108,25 +112,18 @@ public:
         // Минимальное теоретическое время копирования в видеопамять
         double T_vram = (_c.is_uma) ? T_ram : data_size / ((double)_c.vram_bus_bytes * _c.vram_freq_hz);
         // Количество итераций на GPU
-        int64_t gpu_num_iter = _nb_par.iterations * _nb_par.N * _nb_par.N / (cu * sg);
-        // Минимальное теоретическое время работы GPU, нс
-        double T_gpu_theor = (double)gpu_num_iter * 1000.0 * 1000.0 * 1000.0 / _c.gpu_core_freq_hz;
+        int64_t gpu_num_iter = _nb_par.iterations * (11LL * _nb_par.N + std::log2(_nb_par.N) + 4) / (cu * sg);
+        // Минимальное теоретическое время работы GPU, мс
+        double T_gpu_theor = (double)gpu_num_iter * 1000.0 * 1000.0 / _c.gpu_core_freq_hz;
 
 
         // ------ Метрики по "Вычислительной интенсивности" ------
 
-        // FLOP на одну пару (compute_accel): 9 add + 9 mul = 18
-        // 1 div + 1 sqrt
-        const int64_t flops_per_pair = 18 + 4 + 4;
-        // FLOP на integrate: 6 add + 6 mul = 12
-        const int64_t flops_per_integrate = 12;
-
         // Количество операций (FLOP)
-        int64_t flops = pairs * flops_per_pair
-            + (int64_t)_nb_par.iterations * _nb_par.N * flops_per_integrate;
+        int64_t flops = pairs * (adds_per_pair + muls_per_pair + sqrt_per_pair + div_per_pair)
+            + integ * (adds_per_integrate + muls_per_integrate);
         // Количество обращений к памяти (байт)
-        int64_t mops = pairs * 16
-            + (int64_t)_nb_par.iterations * _nb_par.N * (12 + 4 + 12 + 12 + 12);
+        int64_t mops = pairs * 16 + integ * 48;
         // Вычислительная интенсивность, flops/байт
         double CI = (double)flops / mops;
 
@@ -177,7 +174,7 @@ public:
         std::cout << std::left << std::setw(20) << "Скорость копирования" << " = " << std::fixed << std::setprecision(3) << std::setw(6)
             << ((double)data_size / ((double)_r.memcpy_ms / 1000.0) / std::pow(2, 30)) << " ГБ/с\n";
         std::cout << std::left << std::setw(20) << "Количество итераций" << " = " << std::setw(6) << gpu_num_iter << "\n";
-        std::cout << std::left << std::setw(20) << "T_gpu (теор)" << " = " << std::fixed << std::setprecision(3) << std::setw(6) << T_gpu_theor << " нс\n";
+        std::cout << std::left << std::setw(20) << "T_gpu (теор)" << " = " << std::fixed << std::setprecision(3) << std::setw(6) << T_gpu_theor << " мс\n";
         std::cout << std::left << std::setw(20) << "T_mem" << " = " << std::fixed << std::setprecision(3) << std::setw(6) << _r.memcpy_ms << " мс\n";
         std::cout << std::left << std::setw(20) << "T_simple" << " = " << std::fixed << std::setprecision(3) << std::setw(6) << _r.gpu_simple_ms << " мс\n";
         std::cout << std::left << std::setw(20) << "T_shared" << " = " << std::fixed << std::setprecision(3) << std::setw(6) << _r.gpu_shared_ms << " мс\n";

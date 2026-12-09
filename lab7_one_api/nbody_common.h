@@ -8,10 +8,6 @@
 #include <chrono>
 #include <algorithm>
 
-// ============================================================
-//                      Типы данных
-// ============================================================
-
 // Параметры симуляции
 struct NBodyParams
 {
@@ -22,10 +18,7 @@ struct NBodyParams
     size_t  iterations = 100; // Число шагов
 };
 
-// ============================================================
-//          Инициализация тел (галактический диск)
-//  Та же логика, что в методичке: вращение + шум.
-// ============================================================
+// Функция инициализации тел в виде, похожем на галактику
 inline void init_bodies(std::vector<sycl::float3>& X, std::vector<sycl::float3>& V, std::vector<float>& M, size_t N)
 {
     X.resize(N);
@@ -55,37 +48,22 @@ inline void init_bodies(std::vector<sycl::float3>& X, std::vector<sycl::float3>&
     }
 }
 
-// ============================================================
-//      Общая функция расчёта силы для одного тела i
-//  Используется во всех версиях (CPU / GPU simple / shared / pipeline).
-// ============================================================
+// Функция рассчёта ускорения тела
 inline void compute_accel(const size_t i, const sycl::float3* X, sycl::float3& A, float* M, const size_t N, const float soft_sq, const float G)
 {
     A = 0.0f;
     for (size_t j = 0; j < N; ++j)
     {
         sycl::float3 dpos = X[j] - X[i];
-        const float dist = sycl::sqrt(sycl::length(dpos) * sycl::length(dpos) + soft_sq);
+        const float dist = sycl::sqrt(sycl::dot(dpos, dpos) + soft_sq);
         const float s = M[j] * G / dist / dist / dist;
         A += dpos * s;
     }
 }
 
-// ============================================================
-//   Интегрирование Эйлера для одного тела (используется везде)
-// ============================================================
+// Функция интегрирования Эйлера для одного тела
 inline void integrate(sycl::float3& X, sycl::float3& V, const sycl::float3& A, const float dt)
 {
     V += A * dt;
     X += V * dt;
 }
-
-// ============================================================
-//   Копирование одного кадра (N тел) в общий массив всех кадров
-//   X_all[(frame)*N + i] = X[i]
-// ============================================================
-//inline void write_frame(sycl::float3* X_all, size_t frame, size_t N,
-//    const sycl::float3* X)
-//{
-//    std::memcpy(X_all + frame * N, X, N * sizeof(sycl::float3));
-//}

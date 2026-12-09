@@ -22,7 +22,6 @@ sycl::device pick_device()
     // Проверка существования GPU
     try {
         auto gpu = sycl::device{ sycl::gpu_selector_v };
-        //if (!gpu.has(sycl::aspect::fp64)) throw std::runtime_error("Device has no float support\n");
         std::cout << "[INFO] Используется GPU: " << gpu.get_info<sycl::info::device::name>() << "\n";
         return gpu;
     }
@@ -65,21 +64,21 @@ int main()
     std::printf("Квадрат параметра смягчения: %.3f, Гравитационная постоянная: %.8f\n", nb_par.soft_sq, nb_par.G);
     std::printf("Число шагов: %zu\n", nb_par.iterations);
 
-    const size_t N = nb_par.N;
-    const size_t frames = nb_par.iterations + 1;
+    const size_t N = nb_par.N;                      // Количество тел
+    const size_t frames = nb_par.iterations + 1;    // Количество кадров
 
-    // Начальные условия (общие для всех реализаций)
+    // Начальные условия
     std::vector<sycl::float3> X0(N), V0(N);
     std::vector<float>        M(N);
     init_bodies(X0, V0, M, N);
 
-    // Для каждой реализации — свой массив всех кадров
+    // Для каждой реализации свой массив всех кадров
     std::vector<sycl::float3> Xall_cpu(frames * N);
     std::vector<sycl::float3> Xall_simple(frames * N);
     std::vector<sycl::float3> Xall_shared(frames * N);
-    std::vector<sycl::float3> Xall_pipe(frames * N);
+    std::vector<sycl::float3> Xall_pipeline(frames * N);
 
-    // Основная очередь с профилированием
+    // Очередь sycl с профилированием
     sycl::queue q{ pick_device(), sycl::property::queue::enable_profiling() };
 
     // ---------- CPU ----------
@@ -90,55 +89,55 @@ int main()
     }
 
     // ---------- Замер memcpy ----------
-    const size_t all_bytes = frames * N * sizeof(sycl::float3);
     {
-        sycl::float3* d = sycl::malloc_device<sycl::float3>(frames * N, q);
-        // прогрев
-        q.memcpy(d, Xall_cpu.data(), all_bytes).wait();
+        // Полный объём обмена
+        const size_t h2d_bytes = N * sizeof(sycl::float3)   // X0
+            + N * sizeof(sycl::float3)   // V0
+            + N * sizeof(float);         // M
+        const size_t d2h_bytes = frames * N * sizeof(sycl::float3); // X_all обратно
+
+        sycl::float3* d_x = sycl::malloc_device<sycl::float3>(N, q);
+        sycl::float3* d_v = sycl::malloc_device<sycl::float3>(N, q);
+        float* d_m = sycl::malloc_device<float>(N, q);
+        sycl::float3* d_all = sycl::malloc_device<sycl::float3>(frames * N, q);
+
+        // Прогрев
+        q.memcpy(d_x, X0.data(), N * sizeof(sycl::float3));
+        q.memcpy(d_v, V0.data(), N * sizeof(sycl::float3));
+        q.memcpy(d_m, M.data(), N * sizeof(float));
+        q.memcpy(Xall_cpu.data(), d_all, d2h_bytes);
+        q.wait();
+
         auto t0 = std::chrono::steady_clock::now();
-        q.memcpy(d, Xall_cpu.data(), all_bytes).wait();
+        q.memcpy(d_x, X0.data(), N * sizeof(sycl::float3));
+        q.memcpy(d_v, V0.data(), N * sizeof(sycl::float3));
+        q.memcpy(d_m, M.data(), N * sizeof(float));
+        q.memcpy(Xall_cpu.data(), d_all, d2h_bytes);
+        q.wait();
         auto t1 = std::chrono::steady_clock::now();
+
         res.memcpy_ms = std::chrono::duration<float, std::milli>(t1 - t0).count();
-        sycl::free(d, q);
     }
 
     // ---------- GPU simple ----------
     {
         std::vector<sycl::float3> V = V0;
         std::memcpy(Xall_simple.data(), X0.data(), N * sizeof(sycl::float3));
-        try {
-            res.gpu_simple_ms = nbody_gpu_simple(q, nb_par,
-                Xall_simple.data(), V.data(), M.data());
-        }
-        catch (const sycl::exception& e) {
-            std::cerr << "[ERR] gpu_simple: " << e.what() << "\n";
-        }
+        res.gpu_simple_ms = nbody_gpu_simple(q, nb_par, Xall_simple.data(), V.data(), M.data());
     }
 
     // ---------- GPU shared ----------
     {
         std::vector<sycl::float3> V = V0;
         std::memcpy(Xall_shared.data(), X0.data(), N * sizeof(sycl::float3));
-        try {
-            res.gpu_shared_ms = nbody_gpu_shared(q, nb_par,
-                Xall_shared.data(), V.data(), M.data());
-        }
-        catch (const sycl::exception& e) {
-            std::cerr << "[ERR] gpu_shared: " << e.what() << "\n";
-        }
+        res.gpu_shared_ms = nbody_gpu_shared(q, nb_par, Xall_shared.data(), V.data(), M.data());
     }
 
     // ---------- GPU pipeline ----------
     {
         std::vector<sycl::float3> V = V0;
-        std::memcpy(Xall_shared.data(), X0.data(), N * sizeof(sycl::float3));
-        try {
-            res.gpu_pipeline_ms = nbody_gpu_pipeline(q, nb_par,
-                Xall_pipe.data(), V.data(), M.data(), 4);
-        }
-        catch (const sycl::exception& e) {
-            std::cerr << "[ERR] gpu_pipeline: " << e.what() << "\n";
-        }
+        std::memcpy(Xall_pipeline.data(), X0.data(), N * sizeof(sycl::float3));
+        res.gpu_pipeline_ms = nbody_gpu_pipeline(q, nb_par, Xall_pipeline.data(), V.data(), M.data());
     }
 
     // ---------- Метрики ----------
@@ -148,7 +147,7 @@ int main()
         metrics.calculate();
     }
 
-    // ---------- Визуализация (shared — как оптимум) ----------
+    // ---------- Визуализация ----------
     visualize(720, 720, Xall_shared, N, frames, 10);
 
     return 0;
