@@ -16,6 +16,7 @@ struct DeviceSpecs
 
     // GPU
     float   gpu_core_freq_hz = 3.0e9f;
+    float   gpu_ops_per_cycle = 1024;
     float   vram_freq_ghz = 28.0f;
     int     vram_bus_bytes = 16;
     bool    is_uma = false;
