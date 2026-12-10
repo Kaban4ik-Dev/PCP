@@ -83,7 +83,7 @@ void print_scan_metrics(const Results &res, const DeviceSpecs &specs,
   const double bw_vram =
       specs.is_uma
           ? bw_ddr
-          : specs.vram_freq_ghz * 1e9 * specs.vram_bus_bytes; // УБРАЛИ / 8.0!
+          : specs.vram_freq_ghz * 1e9 * specs.vram_bus_bytes;
 
   const double bandwidth = dev.is_gpu() ? bw_vram : bw_ddr;
 
@@ -107,7 +107,7 @@ void print_scan_metrics(const Results &res, const DeviceSpecs &specs,
 
   // Эффективность относительно ТЕОРЕТИЧЕСКОЙ пропускной способности
   const double eff_cpu =
-      bw_cpu / (bw_ddr / 1e9); // ИСПРАВЛЕНО: сравниваем с ОЗУ
+      bw_cpu / (bw_ddr / 1e9); 
   const double eff_naive = bw_naive / (bandwidth / 1e9);
   const double eff_blk = bw_blk / (bandwidth / 1e9);
 
