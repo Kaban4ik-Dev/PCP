@@ -7,7 +7,7 @@
 #include <clocale>
 #include <iostream>
 
-#include "lanczos_kernel.h"
+#include "lanczos_common.h"
 #include "lanczos_cpu.h"
 #include "lanczos_gpu_simple.h"
 #include "lanczos_gpu_shared.h"
@@ -25,7 +25,6 @@ sycl::device pick_device()
     // Проверка существования GPU
     try {
         auto gpu = sycl::device{ sycl::gpu_selector_v };
-        //if (!gpu.has(sycl::aspect::fp64)) throw std::runtime_error("Device has no float support\n");
         std::cout << "[INFO] Используется GPU: " << gpu.get_info<sycl::info::device::name>() << "\n";
         return gpu;
     }
@@ -58,10 +57,7 @@ float median(std::vector<float> v)
 }
 
 // Сравнение изображений (по среднему абсолютному отклонению)
-bool approx_equal_img(const std::vector<float>& A,
-    const std::vector<float>& B,
-    double tol = 1e-3,
-    double* mae_out = nullptr)
+bool approx_equal_img(const std::vector<float>& A, const std::vector<float>& B, double tol = 1e-3, double* mae_out = nullptr)
 {
     if (A.size() != B.size()) {
         std::cerr << "[ERR] approx_equal_img: размеры не совпадают.\n";
@@ -83,48 +79,44 @@ int main()
 {
     setlocale(LC_ALL, "RU");
 
-    // ---------- Загрузка реального изображения ----------
+    // ---------- Загрузка изображения ----------
     const std::string in_path = "example.jpg";
     const std::string out_path = "example_x2.jpg";
 
-    std::vector<float> src;
-    int inW = 0, inH = 0;
-    if (!load_jpeg_rgba_float(in_path, src, inW, inH)) {
+    // ---------- Параметры задачи ----------
+    LanczosParams P;
+
+    std::vector<float> in_img;
+    if (!load_jpeg_rgb_float(in_path, in_img, P.inW, P.inH)) 
+    {
         std::fprintf(stderr, "[ERR] Не удалось загрузить %s\n", in_path.c_str());
         return 1;
     }
-
-    // ---------- Параметры задачи ----------
-    LanczosParams P;
-    P.inH = (size_t)inH;  P.inW = (size_t)inW;  // Размеры входного изображения
-    P.channels = 4;                             // Число каналов (RGBA)
-    P.outH = inH * 2; P.outW = P.inW * 2;       // Размеры выходного изображения
+    std::printf("[INFO] Загружено изображение: %s\n", in_path.c_str());
+    P.outH = P.inH * 2; P.outW = P.inW * 2;   // Размеры выходного изображения
 
     const size_t src_elems = P.inH * P.inW * P.channels;
     const size_t dst_elems = P.outH * P.outW * P.channels;
 
-    std::printf("Изображение: %dx%d -> %dx%d, каналов = %d\n",
-        P.inH, P.inW, P.outH, P.outW, P.channels);
-    std::printf("Радиус ядра Ланцоша a = %d (taps = %d)\n",
-        LANCZOS_A, LANCZOS_TAPS);
+    std::printf("Изображение: %dx%d -> %dx%d, каналов = %d\n", P.inH, P.inW, P.outH, P.outW, P.channels);
+    std::printf("Радиус ядра Ланцоша a = %d (taps = %d)\n", LANCZOS_A, LANCZOS_TAPS);
     std::printf("Исходный объём: %.2f МБ, результат: %.2f МБ\n",
         (double)src_elems * sizeof(float) / (1024.0 * 1024.0),
         (double)dst_elems * sizeof(float) / (1024.0 * 1024.0));
 
+    // Параметры устройств
     DeviceSpecs specs;
     cfg::load_config("config.ini", specs);
 
+    // ---------- Очередь SYCL ----------
     sycl::queue q{ pick_device(), sycl::property::queue::enable_profiling() };
 
     // Результаты работы
     Results res;
-    res.p = P;
 
     // Результаты итераций
     const size_t s = RUN_CNT;
-    std::vector<float> cpu_ms(s), memcpy_ms(s),
-        gpu_simple_ms(s), gpu_shared_ms(s),
-        gpu_pipeline_ms(s);
+    std::vector<float> cpu_ms(s), memcpy_ms(s), gpu_simple_ms(s), gpu_shared_ms(s), gpu_pipeline_ms(s);
 
     // Буфер для замера копирования
     float* d_buf = sycl::malloc_device<float>(src_elems, q);
@@ -132,22 +124,23 @@ int main()
     // Буферы результатов итераций
     std::vector<float> tmp_cpu, tmp_simple, tmp_shared, tmp_pipeline;
 
+    // Цикл одинаковых замеров для получения средних данных
     for (size_t j = 0; j < RUN_CNT; ++j)
     {
         // ---------- CPU ----------
-        tmp_cpu = lanczos_cpu(src, P, cpu_ms[j]);
+        tmp_cpu = lanczos_cpu(in_img, P, cpu_ms[j]);
 
         // ---------- Замер memcpy ----------
         const size_t src_bytes = src_elems * sizeof(float);
         auto t0 = std::chrono::steady_clock::now();
-        q.memcpy(d_buf, src.data(), src_bytes).wait();
+        q.memcpy(d_buf, in_img.data(), src_bytes).wait();
         auto t1 = std::chrono::steady_clock::now();
         memcpy_ms[j] = std::chrono::duration<float, std::milli>(t1 - t0).count();
 
         // ---------- GPU ----------
-        tmp_simple = lanczos_gpu_simple(q, src, P, gpu_simple_ms[j]);
-        tmp_shared = lanczos_gpu_shared(q, src, P, gpu_shared_ms[j]);
-        tmp_pipeline = lanczos_gpu_pipeline(q, src, P, gpu_pipeline_ms[j], 8);
+        tmp_simple = lanczos_gpu_simple(q, in_img, P, gpu_simple_ms[j]);
+        tmp_shared = lanczos_gpu_shared(q, in_img, P, gpu_shared_ms[j]);
+        tmp_pipeline = lanczos_gpu_pipeline(q, in_img, P, gpu_pipeline_ms[j], 8);
 
         // ---------- Проверка корректности ----------
         double mae_simple = 0, mae_shared = 0, mae_pipeline = 0;
@@ -156,14 +149,15 @@ int main()
         bool ok_p = approx_equal_img(tmp_cpu, tmp_pipeline, specs.tol, &mae_pipeline);
         bool ok = ok_s && ok_h && ok_p;
 
-        if (!ok) {
+        if (!ok) 
+        {
             std::printf("[ERR] итерация %3zu: MAE simple=%.3e shared=%.3e pipeline=%.3e\n",
                 j + 1, mae_simple, mae_shared, mae_pipeline);
         }
     }
 
     // ---------- Сохранение результата ----------
-    if (!save_jpeg_from_rgba_float(out_path, tmp_cpu, (int)P.outW, (int)P.outH, 92))
+    if (!save_jpeg_rgb_float(out_path, tmp_cpu, (int)P.outW, (int)P.outH, 92))
     {
         std::fprintf(stderr, "[ERR] Не удалось сохранить %s\n", out_path.c_str());
         return 1;
@@ -181,7 +175,7 @@ int main()
 
     // ---------- Метрики ----------
     sycl::device cpu{ sycl::cpu_selector_v };
-    MetricCalc metrics(res, specs, cpu, q.get_device());
+    MetricCalc metrics(res, specs, P, cpu, q.get_device());
     metrics.calculate();
 
     return 0;

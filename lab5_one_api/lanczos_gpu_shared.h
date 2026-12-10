@@ -1,28 +1,14 @@
 #pragma once
-#include "lanczos_kernel.h"
+#include "lanczos_common.h"
 
-// ============================================================================
-//  Оптимизированная реализация: тайлинг через local_accessor
-//  Горизонтальный и вертикальный проходы — отдельные ядра.
-//
-//  Идея тайлинга:
-//    - Блок считает TY x TX выходных пикселей.
-//    - Для горизонтального прохода исходные столбцы, которые нужны блоку,
-//      лежат в диапазоне [src_lo, src_hi), где src_lo/src_hi вычисляются
-//      по таблицам taps для всех out_x блока.
-//    - В local-память грузим тайл размера TY x (src_hi - src_lo) x C.
-//    - Верхняя граница TILE_X = TX * LANCZOS_TAPS гарантированно покрывает
-//      все taps блока (каждый out_x даёт не более LANCZOS_TAPS столбцов).
-//    - Аналогично для вертикального прохода: TILE_Y = TY * LANCZOS_TAPS.
-// ============================================================================
-
+// Шаблонная реализация с разделяемой памятью на GPU
+// Обрабатывает изображение TX на TY пикселей
+// Возвращает RGB-изображение
 template<int TX, int TY>
-std::vector<float> lanczos_gpu_shared_impl(sycl::queue& q,
-    const std::vector<float>& src,
-    const LanczosParams& P,
-    float& kernel_ms)
+std::vector<float> lanczos_gpu_shared_impl(sycl::queue& q, const std::vector<float>& src, const LanczosParams& P, float& kernel_ms)
 {
-    if (src.size() != (size_t)P.inH * P.inW * P.channels) {
+    if (src.size() != (size_t)P.inH * P.inW * P.channels) 
+    {
         std::cerr << "[ERR] GPU shared: неверный размер изображения.\n";
         exit(1);
     }
@@ -61,7 +47,7 @@ std::vector<float> lanczos_gpu_shared_impl(sycl::queue& q,
     const size_t gy = (P.inH + TY - 1) / TY;
 
     sycl::event e1 = q.submit([&](sycl::handler& h) {
-        // Тайл: TY строк x (не более TILE_X столбцов) x C каналов
+        // Тайл: TY строк * (не более TILE_X столбцов) * C каналов
         sycl::local_accessor<float, 3> tile({ TY, TILE_X, P.channels }, h);
         sycl::local_accessor<int, 2> l_taps({ TX, LANCZOS_TAPS }, h);
         sycl::local_accessor<float, 2> l_w({ TX, LANCZOS_TAPS }, h);
@@ -147,7 +133,7 @@ std::vector<float> lanczos_gpu_shared_impl(sycl::queue& q,
 
     sycl::event e2 = q.submit([&](sycl::handler& h) {
         h.depends_on(e1);
-        // Тайл: (не более TILE_Y строк) x TX столбцов x C каналов
+        // Тайл: (не более TILE_Y строк) * TX столбцов * C каналов
         sycl::local_accessor<float, 3> tile({ TILE_Y, TX, P.channels }, h);
         sycl::local_accessor<int, 2> l_taps({ TY, LANCZOS_TAPS }, h);
         sycl::local_accessor<float, 2> l_w({ TY, LANCZOS_TAPS }, h);
@@ -195,7 +181,7 @@ std::vector<float> lanczos_gpu_shared_impl(sycl::queue& q,
                 const int src_lo = l_lo[0];
                 const int tile_y = l_hi[0] - src_lo;   // <= TILE_Y
 
-                // 3) Загрузка тайла из d_tmp: tile_y строк x TX столбцов x C
+                // 3) Загрузка тайла из d_tmp
                 for (int ty = ly; ty < tile_y; ty += TY) {
                     const int sy = src_lo + ty;
                     for (int tx = lx; tx < TX; tx += TX) {

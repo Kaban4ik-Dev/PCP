@@ -33,9 +33,6 @@ struct DeviceSpecs
 // Структура результатов одной серии замеров
 struct Results
 {
-    // Параметры задачи
-    LanczosParams p;
-
     // Измеренные времена, мс
     float cpu_ms = 0.0;             // Последовательная реализация на CPU
     float gpu_simple_ms = 0.0;      // Простая реализация на GPU (только ядро)
@@ -53,14 +50,15 @@ class MetricCalc
 private:
     Results _r;
     DeviceSpecs _c;
+    LanczosParams _l;
     sycl::device _cpu;
     sycl::device _gpu;
 
 public:
 
     // Конструктор и деструктор
-    MetricCalc(Results r, DeviceSpecs c, const sycl::device& cpu, const sycl::device& gpu)
-        : _r(std::move(r)), _c(std::move(c)), _cpu(cpu), _gpu(gpu) {}
+    MetricCalc(Results r, DeviceSpecs c, LanczosParams l, const sycl::device& cpu, const sycl::device& gpu)
+        : _r(std::move(r)), _c(std::move(c)), _l(std::move(l)), _cpu(cpu), _gpu(gpu) {}
 
     ~MetricCalc() = default;
 
@@ -70,11 +68,11 @@ public:
         // ------ Метрики по "Оценке реалистичности" ------
 
         // Размер данных в байтах
-        int64_t data_size = (_r.p.inH * _r.p.inW + _r.p.outH * _r.p.outW) * _r.p.channels * sizeof(float);
+        int64_t data_size = (_l.inH * _l.inW + _l.outH * _l.outW) * _l.channels * sizeof(float);
         // Минимальное теоретическое время чтения из ОЗУ, мс
         double T_ram = (double)data_size / std::pow(2, 30) / (double)_c.ram_bandwidth * 1000.0;
         // Минимальное теоретическое время вычислений на CPU, мс
-        double T_calc = (((_r.p.inH + _r.p.outH) * _r.p.outW * _r.p.channels)
+        double T_calc = (((_l.inH + _l.outH) * _l.outW * _l.channels)
                         * 6 * (_c.cpu_cycles_per_add + _c.cpu_cycles_per_mul))
                         / _c.cpu_vector_size / _c.cpu_freq_hz * 1000.0;
         // Общее теоретическое время работы процессора
@@ -87,7 +85,7 @@ public:
         // Минимальное теоретическое время копирования в видеопамять
         double T_vram = (_c.is_uma) ? T_ram : data_size / ((double)_c.vram_bus_bytes * _c.vram_freq_hz);
         // Количество итераций на GPU
-        int64_t gpu_num_iter = (_r.p.inH + _r.p.outH) * _r.p.outW * _r.p.channels / (cu * sg * sg);
+        int64_t gpu_num_iter = (_l.inH + _l.outH) * _l.outW * _l.channels / (cu * sg * sg);
         // Минимальное теоретическое время работы GPU, нс
         double T_gpu_theor = (double)gpu_num_iter * 1000.0 * 1000.0 * 1000.0 / _c.gpu_core_freq_hz;
 
@@ -95,23 +93,23 @@ public:
         // ------ Метрики по "Вычислительной интенсивности" ------
 
         // Количество операций (FLOP)
-        int64_t flops = 2LL * LANCZOS_TAPS * (_r.p.inH + _r.p.outH) * _r.p.outW * _r.p.channels;
+        int64_t flops = 2LL * LANCZOS_TAPS * (_l.inH + _l.outH) * _l.outW * _l.channels;
         // Количество обращений к памяти (байт)
         int64_t mops = (int64_t)sizeof(float) * (
             // чтение исходного изображения в гориз. проходе: TAPS раз на выход
-            (int64_t)LANCZOS_TAPS * _r.p.inH * _r.p.outW * _r.p.channels
+            (int64_t)LANCZOS_TAPS * _l.inH * _l.outW * _l.channels
             // чтение промежуточного буфера в верт. проходе: TAPS раз на выход
-            + (int64_t)LANCZOS_TAPS * _r.p.outH * _r.p.outW * _r.p.channels
+            + (int64_t)LANCZOS_TAPS * _l.outH * _l.outW * _l.channels
             // запись промежуточного буфера (гориз. проход)
-            + (int64_t)_r.p.inH * _r.p.outW * _r.p.channels
+            + (int64_t)_l.inH * _l.outW * _l.channels
             // запись результата (верт. проход)
-            + (int64_t)_r.p.outH * _r.p.outW * _r.p.channels
+            + (int64_t)_l.outH * _l.outW * _l.channels
             // чтение весов: TAPS на каждый выход каждого прохода
-            + (int64_t)LANCZOS_TAPS * _r.p.outW          // веса гориз.
-            + (int64_t)LANCZOS_TAPS * _r.p.outH          // веса верт.
+            + (int64_t)LANCZOS_TAPS * _l.outW          // веса гориз.
+            + (int64_t)LANCZOS_TAPS * _l.outH          // веса верт.
             // чтение индексов taps (int): TAPS на каждый выход каждого прохода
-            + (int64_t)LANCZOS_TAPS * _r.p.outW * sizeof(int) / sizeof(float)
-            + (int64_t)LANCZOS_TAPS * _r.p.outH * sizeof(int) / sizeof(float)
+            + (int64_t)LANCZOS_TAPS * _l.outW * sizeof(int) / sizeof(float)
+            + (int64_t)LANCZOS_TAPS * _l.outH * sizeof(int) / sizeof(float)
             );
         // Вычислительная интенсивность, flops/байт
         double CI = (double)flops / mops;

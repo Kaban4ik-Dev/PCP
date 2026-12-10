@@ -20,7 +20,7 @@
     <ClInclude Include="lanczos_gpu_pipeline.h" />
     <ClInclude Include="lanczos_gpu_shared.h" />
     <ClInclude Include="lanczos_gpu_simple.h" />
-    <ClInclude Include="lanczos_kernel.h" />
+    <ClInclude Include="lanczos_common.h" />
     <ClInclude Include="metrics.h" />
   </ItemGroup>
   <ItemGroup>

@@ -38,7 +38,7 @@
     <ClInclude Include="metrics.h">
       <Filter>Source Files</Filter>
     </ClInclude>
-    <ClInclude Include="lanczos_kernel.h">
+    <ClInclude Include="lanczos_common.h">
       <Filter>Source Files</Filter>
     </ClInclude>
     <ClInclude Include="jpeg_io.h">

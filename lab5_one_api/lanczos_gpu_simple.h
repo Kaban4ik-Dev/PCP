@@ -1,13 +1,12 @@
 #pragma once
-#include "lanczos_kernel.h"
+#include "lanczos_common.h"
 
-// Простая GPU-реализация: 2 ядра (гориз. + верт.), без локальной памяти
-std::vector<float> lanczos_gpu_simple(sycl::queue& q,
-    const std::vector<float>& src,
-    const LanczosParams& P,
-    float& kernel_ms)
+// Простая реализация на GPU
+// Возвращает RGB-изображение
+std::vector<float> lanczos_gpu_simple(sycl::queue& q, const std::vector<float>& src, const LanczosParams& P, float& kernel_ms)
 {
-    if (src.size() != P.inH * P.inW * P.channels) {
+    if (src.size() != P.inH * P.inW * P.channels) 
+    {
         std::cerr << "[ERR] GPU simple: неверный размер изображения.\n";
         exit(1);
     }
@@ -34,6 +33,7 @@ std::vector<float> lanczos_gpu_simple(sycl::queue& q,
     q.memcpy(d_wv, tv.w.data(), tv.w.size() * sizeof(float));
     q.wait();
 
+    // Горизонтальный проход
     sycl::event e1 = q.submit([&](sycl::handler& h) {
         h.parallel_for(sycl::range<3>(P.inH, P.outW, P.channels), [=](sycl::id<3> id) {
             const int y = id[0], x = id[1], c = id[2];
@@ -47,6 +47,7 @@ std::vector<float> lanczos_gpu_simple(sycl::queue& q,
             });
         });
 
+    // Вертикальный проход
     sycl::event e2 = q.submit([&](sycl::handler& h) {
         h.depends_on(e1);
         h.parallel_for(sycl::range<3>(P.outH, P.outW, P.channels), [=](sycl::id<3> id) {
@@ -62,10 +63,12 @@ std::vector<float> lanczos_gpu_simple(sycl::queue& q,
         });
     e2.wait();
 
-    // Суммарное время работы обоих ядер
+    // Профилирование времени работы обеих задач
     auto s1 = e1.get_profiling_info<sycl::info::event_profiling::command_start>();
+    auto f1 = e1.get_profiling_info<sycl::info::event_profiling::command_end>();
+    auto s2 = e2.get_profiling_info<sycl::info::event_profiling::command_start>();
     auto f2 = e2.get_profiling_info<sycl::info::event_profiling::command_end>();
-    kernel_ms = (f2 - s1) / 1e6;
+    kernel_ms = ((f1 - s1) + (f2 - s2)) / 1e6;
 
     std::vector<float> result(P.outH * P.outW * P.channels, 0.0f);
     q.memcpy(result.data(), d_dst, dst_bytes).wait();
