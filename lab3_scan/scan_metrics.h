@@ -76,7 +76,7 @@ void print_scan_metrics(const Results& res, const DeviceSpecs& specs, const sycl
     const double bw_ddr  = specs.ddr_bandwidth * 1e9;
     const double bw_vram = specs.is_uma
         ? bw_ddr
-        : specs.vram_freq_ghz * 1e9 * specs.vram_bus_bytes / 8.0;
+        : specs.vram_freq_ghz * 1e9 * specs.vram_bus_bytes;
     const double bandwidth = dev.is_gpu() ? bw_vram : bw_ddr;
 
     const double bw_cpu  = bytes_seq   / (res.cpu_ms         * 1e-3) / 1e9;
@@ -87,7 +87,7 @@ void print_scan_metrics(const Results& res, const DeviceSpecs& specs, const sycl
     const double eff_naive = bw_naive / (bandwidth / 1e9);
     const double eff_blk   = bw_blk   / (bandwidth / 1e9);
 
-    std::printf("\n================ АНАЛИЗ SCAN ================\n");
+    std::printf("\n================ АНАЛ�?З SCAN ================\n");
     std::printf("N = %zu, FLOPs = %.3e\n", N, flops_total);
     std::printf("CI (compute intensity)  = %.4f FLOP/байт\n", CI);
     std::printf("Пропускная способность  = %.2f ГБ/с (теор.)\n", bandwidth / 1e9);

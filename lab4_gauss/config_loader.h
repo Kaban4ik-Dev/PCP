@@ -11,14 +11,15 @@
 // ============================================================================
 struct DeviceSpecs {
   // CPU
-  float cpu_freq_hz = 1.3e9;      // Частота работы процессора, Гц
-  float ram_bandwidth = 42.6;     // Пропускная способность ОЗУ, ГБ/с
-  float cpu_cycles_per_add = 1.0; // Количество тактов на операцию сложения
+  float cpu_freq_ghz = 1.3;      // Частота работы процессора, Гц
+  float ddr_bandwidth = 42.6;     // Пропускная способность ОЗУ, ГБ/с
+  float cpu_cycles_per_op = 1.0; // Количество тактов на операцию сложения
   unsigned cpu_vector_size = 8;   // Размер вектора операции (AVX)
 
   // GPU
-  float gpu_core_freq_hz = 3.0e9; // Частота работы ядра GPU, Гц
-  float vram_freq_hz = 28.0e9;    // Частота работы видеопамяти, Гц
+  float gpu_core_freq_ghz = 3.0; // Частота работы ядра GPU, Гц
+  float gpu_ops_per_cycle = 16.0; 
+  float vram_freq_ghz = 28.0;    // Частота работы видеопамяти, Гц
   int vram_bus_bytes = 16;        // Ширина шины GPU, Байт
   bool is_uma = false;            // Флаг наличия интегрированной графики
 
@@ -46,9 +47,9 @@ struct DeviceSpecs {
 // - регистронезависимые имена ключей (приводятся к нижнему регистру)
 //
 // Пример config.ini:
-//   cpu_freq_hz      = 1.3e9
+//   cpu_freq_ghz      = 1.3
 //   ddr_bandwidth    = 42.6
-//   gpu_core_freq_hz = 3.0e9
+//   gpu_core_freq_ghz = 3.0
 //   is_uma           = true
 // ============================================================================
 
@@ -135,14 +136,15 @@ inline bool load_config(const std::string &path, DeviceSpecs &specs) {
     return def;
   };
 
-  specs.cpu_freq_hz = get_f("cpu_freq_hz", specs.cpu_freq_hz);
-  specs.ram_bandwidth = get_f("ddr_bandwidth", specs.ram_bandwidth);
-  specs.cpu_cycles_per_add =
-      get_f("cpu_cycles_per_add", specs.cpu_cycles_per_add);
+  specs.cpu_freq_ghz = get_f("cpu_freq_ghz", specs.cpu_freq_ghz);
+  specs.ddr_bandwidth = get_f("ddr_bandwidth", specs.ddr_bandwidth);
+  specs.cpu_cycles_per_op =
+      get_f("cpu_cycles_per_add", specs.cpu_cycles_per_op);
   specs.cpu_vector_size = get_i("cpu_vector_size", specs.cpu_vector_size);
 
-  specs.gpu_core_freq_hz = get_f("gpu_core_freq_hz", specs.gpu_core_freq_hz);
-  specs.vram_freq_hz = get_f("vram_freq_hz", specs.vram_freq_hz);
+  specs.gpu_core_freq_ghz = get_f("gpu_core_freq_ghz", specs.gpu_core_freq_ghz);
+  specs.gpu_ops_per_cycle = get_f("gpu_ops_per_cycle", specs.gpu_ops_per_cycle);
+  specs.vram_freq_ghz = get_f("vram_freq_ghz", specs.vram_freq_ghz);
   specs.vram_bus_bytes = get_i("vram_bus_bytes", specs.vram_bus_bytes);
   specs.is_uma = get_b("is_uma", specs.is_uma);
 
