@@ -40,7 +40,7 @@ inline void scan_gpu_pipeline(sycl::queue &q, const float *h_x, float *h_y,
 
     q.memcpy(d_in, h_x + off, len * sizeof(float)).wait();
 
-    // 1) Р’РЅСѓС‚СЂРёР±Р»РѕС‡РЅС‹Р№ scan РІ Р»РѕРєР°Р»СЊРЅРѕР№ РїР°РјСЏС‚Рё
+    // 1) Внутриблочный scan в локальной памяти
     q.submit([&](sycl::handler &h) {
        sycl::local_accessor<float, 1> loc(B, h);
        h.parallel_for(sycl::nd_range<1>(global_size, B),
@@ -65,7 +65,7 @@ inline void scan_gpu_pipeline(sycl::queue &q, const float *h_x, float *h_y,
                       });
      }).wait();
 
-    // 2) РџСЂРµС„РёРєСЃРЅР°СЏ СЃСѓРјРјР° РїРѕ Р±Р»РѕРєР°Рј РІРЅСѓС‚СЂРё С‡Р°РЅРєР° РЅР° С…РѕСЃС‚Рµ
+    // 2) Префиксная сумма по блокам внутри чанка на хосте
     q.memcpy(h_sums.data(), d_block_sums, num_blocks * sizeof(float)).wait();
     h_off[0] = 0.0f;
     for (size_t i = 1; i < num_blocks; i++) {
@@ -73,8 +73,8 @@ inline void scan_gpu_pipeline(sycl::queue &q, const float *h_x, float *h_y,
     }
     q.memcpy(d_offsets, h_off.data(), num_blocks * sizeof(float)).wait();
 
-    // 3) РџСЂРёР±Р°РІР»РµРЅРёРµ РІРЅСѓС‚СЂРёС‡Р°РЅРєРѕРІРѕРіРѕ СЃРјРµС‰РµРЅРёСЏ Рё РЅР°РєРѕРїРёС‚РµР»СЊРЅРѕРіРѕ СЃРґРІРёРіР°
-    // РїСЂРµРґС‹РґСѓС‰РёС… С‡Р°РЅРєРѕРІ
+    // 3) Прибавление внутричанкового смещения и накопительного сдвига
+    // предыдущих чанков
     const float chunk_carry = running_offset;
     q.parallel_for(sycl::nd_range<1>(global_size, B), [=](sycl::nd_item<1> it) {
        const size_t gid = it.get_global_id(0);

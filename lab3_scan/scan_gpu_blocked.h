@@ -28,7 +28,7 @@ void scan_gpu_blocked(sycl::queue &q, const float *h_x, float *h_y, size_t n,
 
   auto t0 = std::chrono::steady_clock::now();
 
-  // РЁР°Рі 1: РІРЅСѓС‚СЂРёР±Р»РѕС‡РЅС‹Р№ Hillis-Steele (РІ Р»РѕРєР°Р»СЊРЅРѕР№ РїР°РјСЏС‚Рё)
+  // Шаг 1: внутриблочный Hillis-Steele (в локальной памяти)
   q.submit([&](sycl::handler &h) {
      sycl::local_accessor<float, 1> loc(B, h);
      h.parallel_for(sycl::nd_range<1>(global_size, B),
@@ -54,7 +54,7 @@ void scan_gpu_blocked(sycl::queue &q, const float *h_x, float *h_y, size_t n,
                     });
    }).wait();
 
-  // РЁР°Рі 2: СЌРєСЃРєР»СЋР·РёРІРЅС‹Р№ СЃРєР°РЅ block_sums РЅР° CPU (N/B = 16384 СЌР»РµРјРµРЅС‚РѕРІ)
+  // Шаг 2: эксклюзивный скан block_sums на CPU (N/B = 16384 элементов)
   {
     std::vector<float> h_sums(num_blocks), h_off(num_blocks);
     q.memcpy(h_sums.data(), d_block_sums, num_blocks * sizeof(float)).wait();
@@ -64,7 +64,7 @@ void scan_gpu_blocked(sycl::queue &q, const float *h_x, float *h_y, size_t n,
     q.memcpy(d_offsets, h_off.data(), num_blocks * sizeof(float)).wait();
   }
 
-  // РЁР°Рі 3: РїСЂРёР±Р°РІРёС‚СЊ РѕС„СЃРµС‚С‹ Рє СЂРµР·СѓР»СЊС‚Р°С‚Сѓ С€Р°РіР° 1
+  // Шаг 3: прибавить офсеты к результату шага 1
   q.parallel_for(sycl::nd_range<1>(global_size, B), [=](sycl::nd_item<1> it) {
      const size_t gid = it.get_global_id(0);
      const size_t bid = it.get_group(0);
