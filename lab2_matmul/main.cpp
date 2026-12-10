@@ -17,7 +17,7 @@
 #include "config_loader.h"
 #include "metrics_matmul.h"
 
-const size_t SEED_CNT = 3;   // Меньше, чем в лабе 1: matmul дороже
+const size_t SEED_CNT = 3;
 const size_t RUN_CNT  = 3;
 
 // Выбор устройства (тот же, что в лабе 1)
