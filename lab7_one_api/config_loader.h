@@ -64,21 +64,21 @@ namespace cfg
 
         // Лямбда извлечения float
         auto get_f = [&](const char* key, float def) -> float {
-            auto it = kv.find(key);
+            auto it = kv.find(lower(key));
             if (it == kv.end()) return def;
             try { return std::stof(it->second); }
             catch (...) { return def; }
             };
         // Лямбда извлечения int
         auto get_i = [&](const char* key, int def) -> int {
-            auto it = kv.find(key);
+            auto it = kv.find(lower(key));
             if (it == kv.end()) return def;
             try { return std::stoi(it->second); }
             catch (...) { return def; }
             };
         // Лямбда извлечения bool
         auto get_b = [&](const char* key, bool def) -> bool {
-            auto it = kv.find(key);
+            auto it = kv.find(lower(key));
             if (it == kv.end()) return def;
             std::string v = lower(it->second);
             if (v == "true" || v == "1" || v == "yes") return true;
