@@ -41,9 +41,10 @@ inline std::vector<unsigned char> raycast_gpu_pipeline(sycl::queue& q,
 
         const size_t slot = c % num_slots;
         if (c >= num_slots) copy_events[c - num_slots].wait();
-        unsigned char* d_slot = d_slots[slot];
 
+        unsigned char* d_slot = d_slots[slot];
         const size_t gy = (rows + BY - 1) / BY;
+
         sycl::event e = q.submit([&](sycl::handler& h) {
             h.parallel_for(
                 sycl::nd_range<2>({ gy * BY, gx * BX }, { BY, BX }),
@@ -54,6 +55,7 @@ inline std::vector<unsigned char> raycast_gpu_pipeline(sycl::queue& q,
                     const int j = y0 + lj;
 
                     Vec3f col = raycast_pixel_color(li, j, P, S);
+
                     size_t idx = ((size_t)lj * P.width + li) * 3;
                     d_slot[idx + 0] = to_byte(col.x);
                     d_slot[idx + 1] = to_byte(col.y);
@@ -65,7 +67,8 @@ inline std::vector<unsigned char> raycast_gpu_pipeline(sycl::queue& q,
         copy_events.push_back(q.memcpy(
             img.data() + (size_t)y0 * P.width * 3,
             d_slot,
-            (size_t)rows * P.width * 3));
+            (size_t)rows * P.width * 3,
+            { e }));
     }
 
     for (auto& ev : copy_events) ev.wait();
