@@ -48,7 +48,7 @@ std::vector<float> lanczos_gpu_shared_impl(sycl::queue& q, const std::vector<flo
 
     sycl::event e1 = q.submit([&](sycl::handler& h) {
         // Тайл: TY строк * (не более TILE_X столбцов) * C каналов
-        sycl::local_accessor<float, 3> tile({ TY, TILE_X, P.channels }, h);
+        sycl::local_accessor<float, 3> tile({ TY, TILE_X, static_cast<size_t>(P.channels) }, h);
         sycl::local_accessor<int, 2> l_taps({ TX, LANCZOS_TAPS }, h);
         sycl::local_accessor<float, 2> l_w({ TX, LANCZOS_TAPS }, h);
         sycl::local_accessor<int, 1> l_lo({ 1 }, h);   // src_lo для блока
@@ -134,7 +134,7 @@ std::vector<float> lanczos_gpu_shared_impl(sycl::queue& q, const std::vector<flo
     sycl::event e2 = q.submit([&](sycl::handler& h) {
         h.depends_on(e1);
         // Тайл: (не более TILE_Y строк) * TX столбцов * C каналов
-        sycl::local_accessor<float, 3> tile({ TILE_Y, TX, P.channels }, h);
+        sycl::local_accessor<float, 3> tile({ TILE_Y, TX, static_cast<size_t>(P.channels) }, h);
         sycl::local_accessor<int, 2> l_taps({ TY, LANCZOS_TAPS }, h);
         sycl::local_accessor<float, 2> l_w({ TY, LANCZOS_TAPS }, h);
         sycl::local_accessor<int, 1> l_lo({ 1 }, h);
