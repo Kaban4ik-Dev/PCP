@@ -40,7 +40,6 @@ sycl::device pick_device()
         catch (const sycl::exception& e) {
             std::cerr << "[ERR] GPU и CPU не найдены (" << e.what() << "), завершение работы.\n";
             exit(1);
-            return;
         }
     }
 }
