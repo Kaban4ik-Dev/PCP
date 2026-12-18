@@ -33,57 +33,6 @@ inline void visualize(int width, int height, const std::vector<sycl::float3>& X_
     if (!ren) { std::fprintf(stderr, "[SDL] Renderer error: %s\n", SDL_GetError()); SDL_DestroyWindow(win); SDL_Quit(); return; }
 
     // ------------------------------------------------------------------
-    // 1) Габариты облака по всем кадрам
-    // ------------------------------------------------------------------
-    float min_x = std::numeric_limits<float>::infinity();
-    float max_x = -std::numeric_limits<float>::infinity();
-    float min_y = std::numeric_limits<float>::infinity();
-    float max_y = -std::numeric_limits<float>::infinity();
-
-    // Обнаружение максимального и минимального значений
-    for (size_t f = 0; f < frames; ++f)
-    {
-        const sycl::float3* p = X_all.data() + f * N;
-        for (size_t i = 0; i < N; ++i)
-        {
-            float x = p[i].x();
-            float y = p[i].y();
-            if (x < min_x) min_x = x;
-            if (x > max_x) max_x = x;
-            if (y < min_y) min_y = y;
-            if (y > max_y) max_y = y;
-        }
-    }
-
-    // Защита от вырожденных случаев (пустой массив, все точки в одной точке)
-    if (!std::isfinite(min_x) || !std::isfinite(max_x) ||
-        !std::isfinite(min_y) || !std::isfinite(max_y))
-    {
-        min_x = max_x = min_y = max_y = 0.0f;
-    }
-
-    const float span_x = max_x - min_x;
-    const float span_y = max_y - min_y;
-    const float span = std::max(span_x, span_y);
-
-    // Отступ по 5 % с каждой стороны окна
-    const float margin_frac = 0.05f;
-    const float usable = 1.0f - 2.0f * margin_frac;
-
-    // Масштаб - самая длинная сторона облака должна занять usable от меньшей стороны окна
-    const float scale = (span > 1e-12f)
-        ? usable * (float)std::min(width, height) / span
-        : 1.0f;
-
-    // Центр облака (по bounding box)
-    const float cloud_cx = 0.5f * (min_x + max_x);
-    const float cloud_cy = 0.5f * (min_y + max_y);
-
-    // Экранные координаты
-    const float cx = (float)width * 0.5f - cloud_cx * scale;
-    const float cy = (float)height * 0.5f + cloud_cy * scale;
-
-    // ------------------------------------------------------------------
     // 2) Рендер-цикл
     // ------------------------------------------------------------------
     const Uint32 frame_ms = 1000u / (Uint32)target_fps;
@@ -109,6 +58,35 @@ inline void visualize(int width, int height, const std::vector<sycl::float3>& X_
         SDL_RenderClear(ren);
 
         const sycl::float3* p = X_all.data() + frame * N;
+
+        // Габариты только текущего кадра
+        float min_x = std::numeric_limits<float>::infinity();
+        float max_x = -std::numeric_limits<float>::infinity();
+        float min_y = std::numeric_limits<float>::infinity();
+        float max_y = -std::numeric_limits<float>::infinity();
+
+        for (size_t i = 0; i < N; ++i)
+        {
+            min_x = std::min(min_x, (float)p[i].x());
+            max_x = std::max(max_x, (float)p[i].x());
+            min_y = std::min(min_y, (float)p[i].y());
+            max_y = std::max(max_y, (float)p[i].y());
+        }
+
+        if (!std::isfinite(min_x) || !std::isfinite(max_x) ||
+            !std::isfinite(min_y) || !std::isfinite(max_y))
+        {
+            min_x = max_x = min_y = max_y = 0.0f;
+        }
+
+        // Масштаб и центр под текущий кадр (отступ 5 % с каждой стороны)
+        const float span = std::max(max_x - min_x, max_y - min_y);
+        const float scale = (span > 1e-12f)
+            ? 0.9f * (float)std::min(width, height) / span
+            : 1.0f;
+
+        const float cx = width * 0.5f - 0.5f * (min_x + max_x) * scale;
+        const float cy = height * 0.5f + 0.5f * (min_y + max_y) * scale;
         SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
         for (size_t i = 0; i < N; ++i)
         {

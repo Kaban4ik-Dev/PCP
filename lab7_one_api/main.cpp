@@ -151,21 +151,6 @@ int main()
         MetricCalc metrics(res, specs, nb_par, cpu, q.get_device());
         metrics.calculate();
     }
-    auto radius = [&](const std::vector<sycl::float3>& X, size_t f) {
-        double cx = 0, cy = 0, cz = 0, r = 0;
-        for (size_t i = 0; i < N; ++i) { auto p = X[f * N + i]; cx += p.x(); cy += p.y(); cz += p.z(); }
-        cx /= N; cy /= N; cz /= N;
-        for (size_t i = 0; i < N; ++i) {
-            auto p = X[f * N + i];
-            double dx = p.x() - cx, dy = p.y() - cy, dz = p.z() - cz;
-            r += dx * dx + dy * dy + dz * dz;
-        }
-        return std::sqrt(r / N);
-    };
-    for (size_t f : { size_t(0), size_t(1), frames / 2, frames - 1 })
-        std::printf("frame %zu: cpu=%.3f simple=%.3f shared=%.3f pipeline=%.3f\n", f,
-            radius(Xall_cpu, f), radius(Xall_simple, f), radius(Xall_shared, f), radius(Xall_pipeline, f));
-
     auto maxdiff = [&](const std::vector<sycl::float3>& X) {
         float d = 0;
         for (size_t k = 0; k < frames * N; ++k)
