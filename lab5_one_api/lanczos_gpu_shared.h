@@ -212,9 +212,11 @@ std::vector<float> lanczos_gpu_shared_impl(sycl::queue& q, const std::vector<flo
         });
     e2.wait();
 
-    auto s1 = e1.get_profiling_info<sycl::info::event_profiling::command_start>();
-    auto f2 = e2.get_profiling_info<sycl::info::event_profiling::command_end>();
-    kernel_ms = (f2 - s1) / 1e6;
+    auto ms = [](const sycl::event& e) {
+        return (e.get_profiling_info<sycl::info::event_profiling::command_end>() -
+                e.get_profiling_info<sycl::info::event_profiling::command_start>()) / 1e6f;
+    };
+    kernel_ms = ms(e1) + ms(e2);
 
     std::vector<float> result(dst_elems, 0.0f);
     q.memcpy(result.data(), d_dst, dst_elems * sizeof(float)).wait();
