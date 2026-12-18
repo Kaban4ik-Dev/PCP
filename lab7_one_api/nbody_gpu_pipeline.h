@@ -61,6 +61,7 @@ inline float nbody_gpu_pipeline(sycl::queue& q, const NBodyParams& P, sycl::floa
         // --- ядро итерации it ---
         sycl::event e_kernel = q_compute.submit([&](sycl::handler& h) {
             h.depends_on(prev_compute);
+            if (it >= 2) h.depends_on(copy_events[it - 2]);
 
             sycl::local_accessor<sycl::float3, 1> sh_pos({ TILE }, h);
             sycl::local_accessor<float, 1>        sh_mas({ TILE }, h);

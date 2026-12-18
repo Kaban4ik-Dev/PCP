@@ -79,7 +79,8 @@ int main()
     std::vector<sycl::float3> Xall_pipeline(frames * N);
 
     // Очередь sycl с профилированием
-    sycl::queue q{ pick_device(), sycl::property::queue::enable_profiling() };
+    sycl::queue q{ pick_device(), { sycl::property::queue::in_order{},
+                                sycl::property::queue::enable_profiling{} } };
 
     // ---------- CPU ----------
     {
@@ -94,25 +95,29 @@ int main()
         const size_t h2d_bytes = N * sizeof(sycl::float3)   // X0
             + N * sizeof(sycl::float3)   // V0
             + N * sizeof(float);         // M
-        const size_t d2h_bytes = frames * N * sizeof(sycl::float3); // X_all обратно
+        const size_t d2h_bytes = frames * N * sizeof(sycl::float3);
 
         sycl::float3* d_x = sycl::malloc_device<sycl::float3>(N, q);
         sycl::float3* d_v = sycl::malloc_device<sycl::float3>(N, q);
         float* d_m = sycl::malloc_device<float>(N, q);
         sycl::float3* d_all = sycl::malloc_device<sycl::float3>(frames * N, q);
 
+
+        // Временный буфер только для замера D2H
+        std::vector<sycl::float3> h_scratch(frames * N);
+
         // Прогрев
         q.memcpy(d_x, X0.data(), N * sizeof(sycl::float3));
         q.memcpy(d_v, V0.data(), N * sizeof(sycl::float3));
         q.memcpy(d_m, M.data(), N * sizeof(float));
-        q.memcpy(Xall_cpu.data(), d_all, d2h_bytes);
+        q.memcpy(h_scratch.data(), d_all, d2h_bytes);   // было Xall_cpu.data()
         q.wait();
 
         auto t0 = std::chrono::steady_clock::now();
         q.memcpy(d_x, X0.data(), N * sizeof(sycl::float3));
         q.memcpy(d_v, V0.data(), N * sizeof(sycl::float3));
         q.memcpy(d_m, M.data(), N * sizeof(float));
-        q.memcpy(Xall_cpu.data(), d_all, d2h_bytes);
+        q.memcpy(h_scratch.data(), d_all, d2h_bytes);   // было Xall_cpu.data()
         q.wait();
         auto t1 = std::chrono::steady_clock::now();
 
@@ -146,9 +151,31 @@ int main()
         MetricCalc metrics(res, specs, nb_par, cpu, q.get_device());
         metrics.calculate();
     }
+    auto radius = [&](const std::vector<sycl::float3>& X, size_t f) {
+        double cx = 0, cy = 0, cz = 0, r = 0;
+        for (size_t i = 0; i < N; ++i) { auto p = X[f * N + i]; cx += p.x(); cy += p.y(); cz += p.z(); }
+        cx /= N; cy /= N; cz /= N;
+        for (size_t i = 0; i < N; ++i) {
+            auto p = X[f * N + i];
+            double dx = p.x() - cx, dy = p.y() - cy, dz = p.z() - cz;
+            r += dx * dx + dy * dy + dz * dz;
+        }
+        return std::sqrt(r / N);
+    };
+    for (size_t f : { size_t(0), size_t(1), frames / 2, frames - 1 })
+        std::printf("frame %zu: cpu=%.3f simple=%.3f shared=%.3f pipeline=%.3f\n", f,
+            radius(Xall_cpu, f), radius(Xall_simple, f), radius(Xall_shared, f), radius(Xall_pipeline, f));
 
+    auto maxdiff = [&](const std::vector<sycl::float3>& X) {
+        float d = 0;
+        for (size_t k = 0; k < frames * N; ++k)
+            d = std::max(d, (float)sycl::length(X[k] - Xall_cpu[k]));
+        return d;
+    };
+    std::printf("max diff vs CPU: simple=%g shared=%g pipeline=%g\n",
+        maxdiff(Xall_simple), maxdiff(Xall_shared), maxdiff(Xall_pipeline));
     // ---------- Визуализация ----------
-    visualize(720, 720, Xall_shared, N, frames, 10);
+    visualize(720, 720, Xall_pipeline, N, frames, 10);
 
     return 0;
 }
